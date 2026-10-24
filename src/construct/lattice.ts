@@ -60,10 +60,12 @@ function variationShift(v: number, pitch: number): number {
 }
 
 /** First-layer symmetric layout of an empty run. */
-export function layoutRun(run: Run, pitch: number, variation: number, newId: () => number, j0: number): Anchor[] {
+export function layoutRun(run: Run, pitch: number, variation: number, newId: () => number, j0: number, odd = false): Anchor[] {
   const len = run.b - run.a;
   if (len < -EPS) return [];
-  const n = Math.floor(len / pitch + 1e-9) + 1;
+  let n = Math.floor(len / pitch + 1e-9) + 1;
+  // an odd count gives both ends of a span the same configuration (coherent equivalent ends)
+  if (odd && n % 2 === 0) n -= 1;
   const span = (n - 1) * pitch;
   let start = run.a + (len - span) / 2;
   const shift = variationShift(variation, pitch);
@@ -326,14 +328,16 @@ export function naturalLoop(L: number, pitch: number, variation: number, parity:
 }
 
 /** Natural lattice over ordered spans (symmetric per span, phase chained across spans). */
-export function naturalSpans(spans: Run[], pitch: number, variation: number): { s: number; j: number }[] {
+export function naturalSpans(spans: Run[], pitch: number, variation: number, odd = false): { s: number; j: number }[] {
   const out: { s: number; j: number }[] = [];
   let id = 0;
   for (const sp of spans) {
     if (sp.b < sp.a) continue;
     const prev = out[out.length - 1];
     const j0 = prev ? prev.j + Math.max(1, Math.round((sp.a - prev.s) / pitch)) : 0;
-    for (const a of layoutRun(sp, pitch, variation, () => id++, j0)) out.push({ s: a.s, j: a.j });
+    // keep the phase parity of j0 so an odd span starts in the same configuration as its neighbours
+    const jj = odd && (j0 - (prev ? prev.j : 0)) % 2 === 0 && prev ? j0 + 1 : j0;
+    for (const a of layoutRun(sp, pitch, variation, () => id++, odd ? (prev ? jj : 0) : j0, odd)) out.push({ s: a.s, j: a.j });
   }
   return out;
 }

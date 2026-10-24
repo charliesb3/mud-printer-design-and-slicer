@@ -572,7 +572,7 @@ export function generateChain(ctx: GenCtx, ch: Chain): ChainOutput {
       }
       spans.push({ a, b: L - ez });
     }
-    natCache = { loop: false, list: naturalSpans(spans, spec.pitch, sys.variation) };
+    natCache = { loop: false, list: naturalSpans(spans, spec.pitch, sys.variation, spec.type === 'linked') };
     return natCache;
   }
 
@@ -589,7 +589,9 @@ export function generateChain(ctx: GenCtx, ch: Chain): ChainOutput {
       const K = spec.count;
       return { base: spec.phi0, period: K % 2 === 0 ? (2 * Math.PI) / K : Math.PI / K };
     }
-    if (spec.type === 'linked' || spec.type === 'chained') return { base: Math.PI, period: 2 * Math.PI };
+    // linked rows are flat both where they are farthest apart (φ ≡ π) and where they kiss (φ ≡ 0)
+    if (spec.type === 'linked') return { base: 0, period: Math.PI };
+    if (spec.type === 'chained') return { base: Math.PI, period: 2 * Math.PI };
     return { base: 0, period: Math.PI };
   }
 

@@ -1,0 +1,439 @@
+{
+  "format": "mud-designer-project",
+  "version": 1,
+  "name": "Test house",
+  "units": "in",
+  "machine": {
+    "envelopeX": 120,
+    "envelopeY": 120,
+    "grid": 12,
+    "liftZ": 18,
+    "printSpeed": 600,
+    "travelSpeed": 1200
+  },
+  "material": {
+    "beadWidth": 1,
+    "contactOverlap": 0.15,
+    "parallelOverlap": 0.2,
+    "maxOverhang": 0.4
+  },
+  "walls": [
+    {
+      "id": "w_mvmyh61c2q7tdd1",
+      "name": "South",
+      "shape": {
+        "type": "path",
+        "nodes": [
+          {
+            "x": 8,
+            "y": 8
+          },
+          {
+            "x": 112,
+            "y": 8
+          }
+        ],
+        "closed": false
+      },
+      "kind": "thick",
+      "thickness": 10,
+      "alignment": "center",
+      "cornerStyle": "miter",
+      "systemId": "sys_interleaved",
+      "origin": "base"
+    },
+    {
+      "id": "w_mvmyh61c3x6cmp8",
+      "name": "East",
+      "shape": {
+        "type": "path",
+        "nodes": [
+          {
+            "x": 112,
+            "y": 8
+          },
+          {
+            "x": 112,
+            "y": 112
+          }
+        ],
+        "closed": false
+      },
+      "kind": "thick",
+      "thickness": 10,
+      "alignment": "center",
+      "cornerStyle": "miter",
+      "systemId": "sys_interleaved",
+      "origin": "base"
+    },
+    {
+      "id": "w_mvmyh61c4a5move",
+      "name": "North",
+      "shape": {
+        "type": "path",
+        "nodes": [
+          {
+            "x": 112,
+            "y": 112
+          },
+          {
+            "x": 8,
+            "y": 112
+          }
+        ],
+        "closed": false
+      },
+      "kind": "thick",
+      "thickness": 10,
+      "alignment": "center",
+      "cornerStyle": "miter",
+      "systemId": "sys_interleaved",
+      "origin": "base"
+    },
+    {
+      "id": "w_mvmyh61c5d7b4rr",
+      "name": "West",
+      "shape": {
+        "type": "path",
+        "nodes": [
+          {
+            "x": 8,
+            "y": 112
+          },
+          {
+            "x": 8,
+            "y": 8
+          }
+        ],
+        "closed": false
+      },
+      "kind": "thick",
+      "thickness": 10,
+      "alignment": "center",
+      "cornerStyle": "miter",
+      "systemId": "sys_interleaved",
+      "origin": "base"
+    },
+    {
+      "id": "w_mvmyh61c6o5hkwk",
+      "name": "Spine",
+      "shape": {
+        "type": "path",
+        "nodes": [
+          {
+            "x": 60,
+            "y": 8
+          },
+          {
+            "x": 60,
+            "y": 70
+          }
+        ],
+        "closed": false
+      },
+      "kind": "thick",
+      "thickness": 8,
+      "alignment": "center",
+      "cornerStyle": "miter",
+      "systemId": "sys_skin-web",
+      "origin": "base"
+    },
+    {
+      "id": "w_mvmyh61c75rjpco",
+      "name": "Cross",
+      "shape": {
+        "type": "path",
+        "nodes": [
+          {
+            "x": 8,
+            "y": 70
+          },
+          {
+            "x": 60,
+            "y": 70
+          }
+        ],
+        "closed": false
+      },
+      "kind": "thick",
+      "thickness": 8,
+      "alignment": "center",
+      "cornerStyle": "miter",
+      "systemId": "sys_hollow",
+      "origin": "base"
+    },
+    {
+      "id": "w_mvmyh61c87uzds9",
+      "name": "Partition",
+      "shape": {
+        "type": "path",
+        "nodes": [
+          {
+            "x": 60,
+            "y": 40
+          },
+          {
+            "x": 100,
+            "y": 40
+          }
+        ],
+        "closed": false
+      },
+      "kind": "thin",
+      "thickness": 10,
+      "alignment": "center",
+      "cornerStyle": "miter",
+      "systemId": "sys_thin",
+      "origin": "base"
+    },
+    {
+      "id": "w_mvmyh61c9oh6d6g",
+      "name": "Curve",
+      "shape": {
+        "type": "path",
+        "closed": false,
+        "nodes": [
+          {
+            "x": 70,
+            "y": 112,
+            "hout": {
+              "x": 0,
+              "y": -25
+            }
+          },
+          {
+            "x": 112,
+            "y": 75,
+            "hin": {
+              "x": -25,
+              "y": 0
+            }
+          }
+        ]
+      },
+      "kind": "thick",
+      "thickness": 10,
+      "alignment": "center",
+      "cornerStyle": "miter",
+      "systemId": "sys_chained",
+      "origin": "base"
+    },
+    {
+      "id": "w_mvmyh61cafhskqi",
+      "name": "Screen",
+      "shape": {
+        "type": "path",
+        "nodes": [
+          {
+            "x": 20,
+            "y": 85
+          },
+          {
+            "x": 45,
+            "y": 100
+          }
+        ],
+        "closed": false
+      },
+      "kind": "thick",
+      "thickness": 8,
+      "alignment": "center",
+      "cornerStyle": "miter",
+      "systemId": "sys_linked",
+      "origin": "base"
+    }
+  ],
+  "variants": [
+    {
+      "id": "var_mvmyh61cf2clmoa",
+      "name": "Loft",
+      "removed": [
+        "w_mvmyh61c75rjpco"
+      ]
+    }
+  ],
+  "openings": [
+    {
+      "id": "op_mvmyh61cbjoc723",
+      "hostId": "w_mvmyh61c2q7tdd1",
+      "s": 30,
+      "width": 14,
+      "sill": 4,
+      "height": 24,
+      "shape": "diamond",
+      "header": false,
+      "transform": "plumb",
+      "stateId": null
+    },
+    {
+      "id": "op_mvmyh61ccwzwheh",
+      "hostId": "w_mvmyh61c3x6cmp8",
+      "s": 60,
+      "width": 8,
+      "sill": 4,
+      "height": 28,
+      "shape": "lens",
+      "header": false,
+      "transform": "plumb",
+      "stateId": null
+    },
+    {
+      "id": "op_mvmyh61cdiqxk58",
+      "hostId": "w_mvmyh61c5d7b4rr",
+      "s": 50,
+      "width": 24,
+      "sill": 0,
+      "height": 30,
+      "shape": "rect",
+      "header": true,
+      "transform": "plumb",
+      "stateId": null
+    },
+    {
+      "id": "op_mvmyh61celuy3oz",
+      "hostId": "w_mvmyh61c6o5hkwk",
+      "s": 30,
+      "width": 10,
+      "sill": 0,
+      "height": 26,
+      "shape": "arch",
+      "header": true,
+      "transform": "plumb",
+      "stateId": null
+    }
+  ],
+  "trims": [],
+  "junctions": {},
+  "connectedCrossings": [],
+  "systems": [
+    {
+      "id": "sys_hollow",
+      "name": "Hollow",
+      "type": "hollow",
+      "webAngle": 45,
+      "pathCount": 2,
+      "wavelength": 0,
+      "endStyle": "rounded",
+      "variation": 0
+    },
+    {
+      "id": "sys_skin-web",
+      "name": "Skin + Web",
+      "type": "skin-web",
+      "webAngle": 45,
+      "pathCount": 2,
+      "wavelength": 0,
+      "endStyle": "rounded",
+      "variation": 0
+    },
+    {
+      "id": "sys_parallel",
+      "name": "Parallel Walls",
+      "type": "parallel",
+      "webAngle": 45,
+      "pathCount": 3,
+      "wavelength": 0,
+      "endStyle": "rounded",
+      "variation": 0
+    },
+    {
+      "id": "sys_interleaved",
+      "name": "Interleaved Waves",
+      "type": "interleaved",
+      "webAngle": 45,
+      "pathCount": 2,
+      "wavelength": 0,
+      "endStyle": "looped",
+      "variation": 0
+    },
+    {
+      "id": "sys_linked",
+      "name": "Linked Waves",
+      "type": "linked",
+      "webAngle": 45,
+      "pathCount": 2,
+      "wavelength": 0,
+      "endStyle": "looped",
+      "variation": 0
+    },
+    {
+      "id": "sys_chained",
+      "name": "Chained Loop",
+      "type": "chained",
+      "webAngle": 45,
+      "pathCount": 2,
+      "wavelength": 0,
+      "endStyle": "rounded",
+      "variation": 0
+    },
+    {
+      "id": "sys_thin",
+      "name": "THIN",
+      "type": "thin",
+      "webAngle": 45,
+      "pathCount": 2,
+      "wavelength": 0,
+      "endStyle": "rounded",
+      "variation": 0
+    }
+  ],
+  "defaultSystemId": "sys_hollow",
+  "assembly": {
+    "layerHeight": 0.5,
+    "scaleMode": "scale-construction",
+    "center": {
+      "x": 60,
+      "y": 60
+    },
+    "sections": [
+      {
+        "id": "s1",
+        "name": "Ground",
+        "height": 24,
+        "stateId": "base",
+        "end": {
+          "dx": 0,
+          "dy": 0,
+          "rot": 0,
+          "scale": 1
+        }
+      },
+      {
+        "id": "s2",
+        "name": "Loft",
+        "height": 16,
+        "stateId": "var_mvmyh61cf2clmoa",
+        "end": {
+          "dx": 0,
+          "dy": 0,
+          "rot": 0,
+          "scale": 1
+        }
+      }
+    ]
+  },
+  "topCuts": [
+    {
+      "id": "cut_mvmyh61cgtxq30j",
+      "name": "Curved cut",
+      "kind": "curved",
+      "wallIds": [
+        "w_mvmyh61c3x6cmp8",
+        "w_mvmyh61c5d7b4rr"
+      ],
+      "x": 60,
+      "y": 60,
+      "angle": 90,
+      "z0": 40,
+      "slope": 0.2,
+      "stepLength": 12,
+      "stepHeight": 3,
+      "radius": 120
+    }
+  ],
+  "routing": {
+    "start": null,
+    "direction": "auto"
+  },
+  "savedAt": "2026-10-24T22:13:46.320Z"
+}

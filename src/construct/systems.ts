@@ -85,7 +85,7 @@ export function systemSpec(sys: WallSystem, width: number, open: boolean, mat: M
       const rows = Array.from({ length: K }, (_, r) => -h + a + r * D);
       const lambda = userLen > 0 ? userLen : 2 * Math.PI * a;
       const pitch = Math.max(1.5 * b, lambda / 2);
-      return { ...base, cells: true, pitch, dphi: Math.PI, phi0: Math.PI / 2, count: K, amp: a, rows, endZone: Math.max(D * 0.8, 1.5 * b) };
+      return { ...base, cells: true, pitch, dphi: Math.PI, phi0: Math.PI, count: K, amp: a, rows, endZone: Math.max(D * 0.8, 1.5 * b) };
     }
     case 'chained': {
       const rho = Math.max(b, (2 * h + b) / 4);
