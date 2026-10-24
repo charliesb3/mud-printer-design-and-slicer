@@ -115,6 +115,9 @@ export function AssemblyPanel() {
       </Group>
       <Group title={`Preliminary support (${pre.findings.length})`} testid="prelim">
         <div className="hint">Fast architectural check of the envelope. Final, bead-level support comes from generated construction and is authoritative.</div>
+        {pre.issues.map((x, i) => (
+          <div className="row finding" key={`iss${i}`} data-testid="prelim-issue">✗ {x.message}</div>
+        ))}
         {pre.findings.length === 0 && <div className="ok-text" data-testid="prelim-ok">No envelope overhang beyond {p.material.maxOverhang} in.</div>}
         {pre.findings.slice(0, 30).map((f, i) => (
           <div className="row finding" key={i} onClick={() => focusFinding(f.layer, f.at.x, f.at.y)}>

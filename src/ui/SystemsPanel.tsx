@@ -102,6 +102,9 @@ export function SystemsPanel() {
       {res && (
         <Group title={`Final support (${res.findings.length})`} testid="final-support">
           {lc.construction !== 'current' && <div className="hint warn">Results are from a previous state of the design (stale).</div>}
+          {(res.issues ?? []).map((x, i) => (
+            <div key={`i${i}`} className="row finding" data-testid="arch-issue">✗ {x.message}</div>
+          ))}
           {res.findings.length === 0 && <div className="ok-text" data-testid="final-ok">Every bead is supported within {p.material.maxOverhang} in.</div>}
           {res.findings.slice(0, 50).map((f, i) => (
             <div key={i} className="row finding" onClick={() => focusFinding(f.layer, f.x, f.y)} data-testid="finding">

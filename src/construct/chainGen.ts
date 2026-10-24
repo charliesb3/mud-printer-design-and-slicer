@@ -232,13 +232,20 @@ export function generateChain(ctx: GenCtx, ch: Chain): ChainOutput {
     };
     applyPlan(plan0, g0, sStart);
     applyPlan(plan1, g1, sEnd);
+    // a piece too short for its caps cannot host this construction: print its outline instead
+    const effStart = (i: number) => (plan0.open.includes(i) ? g0.inner : sStart[i]);
+    const effEnd = (i: number) => (plan1.open.includes(i) ? g1.inner : sEnd[i]);
+    if (N > 1 && tl.some((_, i) => effEnd(i) - effStart(i) < b * 0.5)) {
+      outlinePart(iv, g0, g1);
+      return;
+    }
     const laneBeads: (Bead | null)[] = tl.map((t, i) => {
       const a = sStart[i];
       const e = sEnd[i];
       if (e - a < 1e-3) return null;
       let pts = lanePoints(a, e, t);
-      if (plan0.open.includes(i)) pts = fitEnd(pts, true, g0.b.pR, g0.b.pL, g0.out);
-      if (plan1.open.includes(i)) pts = fitEnd(pts, false, g1.b.pR, g1.b.pL, g1.out);
+      if (plan0.open.includes(i)) pts = fitEnd(pts, true, g0.b.pR, g0.b.pL, g0.out, ch.width);
+      if (plan1.open.includes(i)) pts = fitEnd(pts, false, g1.b.pR, g1.b.pL, g1.out, ch.width);
       return addBead(pts, 'lane');
     });
     // caps from the actual lane ends
@@ -277,6 +284,32 @@ export function generateChain(ctx: GenCtx, ch: Chain): ChainOutput {
         registerTerminal(g, i === 0 ? 'R' : 'L', pt, bead.id, end);
       }
     }
+  }
+
+  /** Minimal closed bead loop around a territory piece (inset by half a bead). */
+  function outlinePart(iv: Interval, g0: BoundGeom, g1: BoundGeom) {
+    const tR = ch.center - spec.h;
+    const tL = ch.center + spec.h;
+    const a = g0.b.kind === 'junction' ? g0.s : g0.inner + b / 2;
+    const e = g1.b.kind === 'junction' ? g1.s : g1.inner - b / 2;
+    if (e - a < b * 0.5) {
+      if (!ctx.notes.includes('Some territory pieces are too small to print and were left empty.')) ctx.notes.push('Some territory pieces are too small to print and were left empty.');
+      return;
+    }
+    let right = lanePoints(a, e, tR);
+    let left = lanePoints(a, e, tL);
+    if (g0.b.kind === 'junction') {
+      right = fitEnd(right, true, g0.b.pR, g0.b.pL, g0.out, ch.width);
+      left = fitEnd(left, true, g0.b.pR, g0.b.pL, g0.out, ch.width);
+    }
+    if (g1.b.kind === 'junction') {
+      right = fitEnd(right, false, g1.b.pR, g1.b.pL, g1.out, ch.width);
+      left = fitEnd(left, false, g1.b.pR, g1.b.pL, g1.out, ch.width);
+    }
+    const ring = [...right, ...left.slice().reverse()];
+    ring.push({ ...ring[0] });
+    addBead(ring, 'lane', true);
+    if (!ctx.notes.includes('short-piece')) ctx.notes.push('short-piece');
   }
 
   function lanePoints(a: number, e: number, t: number): Vec[] {
@@ -1132,7 +1165,7 @@ function capPlan(N: number, junction: boolean, endKind: 'A' | 'B'): CapPlan {
  * Extend or trim a polyline end so it terminates on the edge line through
  * e1,e2. `outward` points out of the territory at that end.
  */
-export function fitEnd(pts: Vec[], atStart: boolean, e1: Vec, e2: Vec, outward: Vec): Vec[] {
+export function fitEnd(pts: Vec[], atStart: boolean, e1: Vec, e2: Vec, outward: Vec, maxExtend = 50): Vec[] {
   if (pts.length < 2) return pts;
   const ed = sub(e2, e1);
   if (Math.hypot(ed.x, ed.y) < 1e-9) return pts;
@@ -1151,7 +1184,7 @@ export function fitEnd(pts: Vec[], atStart: boolean, e1: Vec, e2: Vec, outward: 
   }
   const d = sub(arr[0], arr[1]);
   const X = lineIntersect(arr[0], d, e1, ed);
-  if (X && X.t > 1e-9 && X.t * Math.hypot(d.x, d.y) < 50) {
+  if (X && X.t > 1e-9 && X.t * Math.hypot(d.x, d.y) < maxExtend) {
     const res = [X.p, ...arr];
     return atStart ? res : res.reverse();
   }

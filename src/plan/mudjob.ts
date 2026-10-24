@@ -48,7 +48,7 @@ export interface MudJob {
   lifts: MudJobLift[];
 }
 
-export function exportMudJob(p: Project, plan: PrintPlan, timing: Timing, findings: SupportFinding[], unsolvedNotes: string[] = []): MudJob {
+export function exportMudJob(p: Project, plan: PrintPlan, timing: Timing, findings: SupportFinding[], unsolvedNotes: string[] = [], issues: { wallId: string; message: string }[] = []): MudJob {
   const unresolved: { id: string; summary: string }[] = [];
   const byLayer = new Map<number, SupportFinding[]>();
   for (const f of findings) {
@@ -64,6 +64,7 @@ export function exportMudJob(p: Project, plan: PrintPlan, timing: Timing, findin
     });
   }
   unsolvedNotes.forEach((n, i) => unresolved.push({ id: `topology-${i + 1}`, summary: n }));
+  issues.forEach((x, i) => unresolved.push({ id: `architecture-${i + 1}`, summary: x.message }));
   const executable = unresolved.length === 0;
 
   let minX = Infinity;

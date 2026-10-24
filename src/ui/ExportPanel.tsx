@@ -13,7 +13,7 @@ export function ExportPanel() {
   const fit = useMemo(() => envelopeFit(p), [p]);
   const [report, setReport] = useState<{ sim: FidelityReport; job: FidelityReport } | null>(null);
   const ready = plan && timing && gen.result && lc.plan === 'current' && lc.construction === 'current';
-  const job = useMemo(() => (ready ? exportMudJob(p, plan!, timing!, gen.result!.findings, gen.result!.notes.filter((n) => n.startsWith('Layer'))) : null), [ready, p, plan, timing, gen.result]);
+  const job = useMemo(() => (ready ? exportMudJob(p, plan!, timing!, gen.result!.findings, gen.result!.notes.filter((n) => n.startsWith('Layer')), gen.result!.issues ?? []) : null), [ready, p, plan, timing, gen.result]);
   return (
     <div className="panel-scroll" data-testid="export-panel">
       <Group title="Export print job (.mudjob)">

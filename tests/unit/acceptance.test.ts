@@ -470,3 +470,30 @@ describe('Variations are alternate valid solutions, not parameter changes', () =
     });
   }
 });
+
+describe('Architectural validity is reported, not drawn around', () => {
+  it('a wall curved tighter than its half-width is an unresolved issue; export is non-executable', async () => {
+    const { exportMudJob } = await import('../../src/plan/mudjob');
+    const p = project();
+    short(p, 1);
+    addWall(p, { type: 'circle', cx: 60, cy: 60, r: 4 }, { thickness: 10 });
+    const g = generate(p);
+    expect(g.issues.length).toBe(1);
+    const plan = buildPlan(p, g);
+    const job = exportMudJob(p, plan, timePlan(plan, 600, 1200, 'x'), g.findings, [], g.issues);
+    expect(job.executable).toBe(false);
+    expect(job.unresolved[0].summary).toMatch(/curves with a radius/);
+  });
+});
+
+describe('Difficult junctions are reported (A13)', () => {
+  it('a very shallow T is an architectural issue, construction stays local', () => {
+    const p = project();
+    short(p, 1);
+    addWall(p, line(10, 50, 110, 50));
+    addWall(p, line(40, 50, 100, 60)); // ~9.5° to the host
+    const g = generate(p);
+    expect(g.issues.some((x) => /too shallow/.test(x.message))).toBe(true);
+    expect(worstEscape(p, g.layers).d).toBeLessThan(0.3);
+  });
+});

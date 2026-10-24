@@ -24,8 +24,8 @@ function faceLine(ch: Chain, iv: Interval, t: number): Vec[] {
     const b = Math.min(L, iv.s1);
     pts = b > a ? offsetPath(C, a, b, t, ch.joinAt) : [mapST(C, a, t), mapST(C, b, t)];
   }
-  if (iv.b0) pts = fitEnd(pts, true, iv.b0.pR, iv.b0.pL, mul(tangentAt(C, iv.s0), -1));
-  if (iv.b1) pts = fitEnd(pts, false, iv.b1.pR, iv.b1.pL, tangentAt(C, iv.s1));
+  if (iv.b0) pts = fitEnd(pts, true, iv.b0.pR, iv.b0.pL, mul(tangentAt(C, iv.s0), -1), ch.width);
+  if (iv.b1) pts = fitEnd(pts, false, iv.b1.pR, iv.b1.pL, tangentAt(C, iv.s1), ch.width);
   return pts;
 }
 

@@ -8,6 +8,7 @@ import { validateOpening } from '../arch/openingCheck';
 import { stateName } from '../arch/states';
 import { SYSTEM_LABEL } from '../model/defaults';
 import { crossingKey } from '../arch/topology';
+import { curvatureIssue, junctionIssues } from '../arch/validity';
 
 export function Inspector() {
   const s = useStore();
@@ -116,6 +117,11 @@ function WallInspector({ walls }: { walls: Wall[] }) {
         </div>
         <MoveBy />
       </Group>
+      {walls.map((w) => curvatureIssue(project, w)).filter(Boolean).map((x) => (
+        <div className="validation bad" key={x!.wallId} data-testid="wall-issue">
+          ✗ {x!.message}
+        </div>
+      ))}
       {walls.length === 1 && <GeometryEditor w={w0} />}
       {walls.length === 1 && <WallOpenings w={w0} />}
     </div>
@@ -266,6 +272,11 @@ function JunctionInspector({ k }: { k: string }) {
             <div className="hint">
               {j.members.some((m) => m.role === 'through') ? 'T: the ending wall butts into the host face; its construction splices into the host.' : j.members.length === 2 ? (systems.size === 1 ? 'Same system: the walls act as one construction domain.' : 'Different systems: each keeps its character; faces connect locally.') : 'Multi-way junction.'}
             </div>
+            {junctionIssues(project)
+              .filter((x) => j.members.some((m) => m.wallId === x.wallId))
+              .map((x, i) => (
+                <div className="validation bad" key={i}>✗ {x.message}</div>
+              ))}
             <Sel
               label="Treatment"
               value={setting?.treatment ?? 'miter'}

@@ -7,6 +7,7 @@ import { buildTrails, orderTrails, simplify, Run } from '../route/route';
 import { envelopePieces, prelimSupport, PrelimFinding, EnvPiece, pointInRings } from '../arch/envelope';
 import { validateOpening } from '../arch/openingCheck';
 import { openingHalfWidth } from '../arch/profiles';
+import { wallIssues } from '../arch/validity';
 import { constructionHash } from './hash';
 import type { Vec } from '../geom/vec';
 import { mapST } from '../construct/mapping';
@@ -31,6 +32,8 @@ export interface GenerationResult {
   layers: LayerResult[];
   findings: SupportFinding[];
   notes: string[];
+  /** architectural validity problems (e.g. a wall curved tighter than its half-width) */
+  issues: { wallId: string; message: string }[];
   ms: number;
 }
 
@@ -134,7 +137,7 @@ export function generate(p: Project, onProgress?: (done: number, total: number) 
     const name = p.walls.find((x) => x.id === w)?.name ?? w;
     notes.add(`${name}: newly appearing end caps close progressively (stubs grow ≤ Maximum Overhang per layer) — open between layers ${a + 1}–${b + 1}.`);
   }
-  return { hash: constructionHash(p), layers, findings, notes: [...notes], ms: Date.now() - t0 };
+  return { hash: constructionHash(p), layers, findings, notes: [...notes], issues: wallIssues(p), ms: Date.now() - t0 };
 }
 
 /**
@@ -164,6 +167,7 @@ export function dynamicWallEnds(p: Project, N: number, topo = newTopologyCache()
 }
 
 export interface PrelimResult {
+  issues: { wallId: string; message: string }[];
   findings: PrelimFinding[];
   openings: { id: string; valid: boolean; hint: string; maxStep: number; needsHeader: boolean }[];
   envelopes: EnvPiece[][];
@@ -191,5 +195,5 @@ export function preliminary(p: Project, keepEnvelopes = false): PrelimResult {
     const c = validateOpening(p, o);
     return { id: o.id, valid: c.valid, hint: c.hint, maxStep: c.maxStep, needsHeader: c.needsHeader };
   });
-  return { findings, openings, envelopes: envs };
+  return { issues: wallIssues(p), findings, openings, envelopes: envs };
 }

@@ -58,3 +58,15 @@ Each entry: decision — rationale (source priority: requirements → acceptance
     priority order puts coherent equivalent situations above continuity.
 17. **Layer start = previous layer's end** (least travel). Multi-layer seam
     optimization is deferred; a user routing start point overrides.
+18. **Architectural validity is checked, reported and never drawn around**:
+    walls curved tighter than their half-width (inner face folds), walls
+    shorter than two beads, and junctions meeting at < 25° are reported in the
+    Inspector, Assembly and generation results, and make the export
+    non-executable. Construction there is kept local (no far-away face
+    extensions); territory pieces too short for their system print a single
+    outline loop.
+19. **Natural lattice**: the first layout of any piece takes its repeats from
+    the layout the whole span would have without openings/cuts/trims
+    (symmetric per span; Linked uses odd counts with equal parity so equivalent
+    ends and corners match). Pieces of one chain therefore merge seamlessly
+    when an opening closes.

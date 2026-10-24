@@ -480,13 +480,15 @@ export function evaluateLayer(p: Project, index: number, topo?: TopologyCache, c
       if (a.role === 'through+' || a.role === 'through-') return;
       const next = arms[(i + 1) % arms.length];
       const prev = arms[(i - 1 + arms.length) % arms.length];
-      const hit = (A: { p: Vec; d: Vec }, B: { p: Vec; d: Vec }, fallback: Vec) => {
+      const hit = (A: { p: Vec; d: Vec }, B: { p: Vec; d: Vec }, other: Arm, fallback: Vec) => {
         const X = lineIntersect(A.p, A.d, B.p, B.d);
-        if (!X || Math.abs(X.t) > 6 * Math.max(a.al + a.ar, 1)) return fallback;
+        // very shallow meetings (< 25°, reported as an architectural issue) put the face
+        // intersection far away: keep the end local instead
+        if (!X || Math.abs(X.t) > 2.5 * Math.max(a.al + a.ar, other.al + other.ar, 1)) return fallback;
         return X.p;
       };
-      const armL = hit(faceL(a), faceR(next), faceL(a).p);
-      const armR = hit(faceR(a), faceL(prev), faceR(a).p);
+      const armL = hit(faceL(a), faceR(next), next, faceL(a).p);
+      const armR = hit(faceR(a), faceL(prev), prev, faceR(a).p);
       const wl = walls.get(a.wallId)!;
       const info: JunctionEndInfo = { key: j.key, treatment };
       if (hostMember && hostMember.wallId !== a.wallId) {
