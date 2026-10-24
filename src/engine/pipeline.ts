@@ -1,0 +1,138 @@
+import type { Project } from '../model/types';
+import { evaluateLayer, layerCount, newTopologyCache, CurveCache, LayerArch } from '../arch/layer';
+import { generateLayer, LayerGenState } from '../construct/layerGen';
+import { finalSupport } from '../construct/support';
+import type { Bead, SupportFinding } from '../construct/types';
+import { buildTrails, orderTrails, simplify, Run } from '../route/route';
+import { envelopePieces, prelimSupport, PrelimFinding, EnvPiece, pointInRings } from '../arch/envelope';
+import { checkOpening } from '../arch/profiles';
+import { constructionHash } from './hash';
+import type { Vec } from '../geom/vec';
+import { mapST } from '../construct/mapping';
+import { frameAt } from '../geom/curve';
+
+export interface LayerResult {
+  index: number;
+  z: number;
+  zBottom: number;
+  stateId: string;
+  beads: Bead[];
+  /** routed order within the layer (print runs and intra-layer travel) */
+  runs: Run[];
+  anchors: { chainId: string; s: number; j: number; id: number; born: boolean; p: Vec }[];
+  notes: string[];
+  unsolved: { wallIds: string[]; message: string; at: Vec }[];
+  trails: number;
+}
+
+export interface GenerationResult {
+  hash: string;
+  layers: LayerResult[];
+  findings: SupportFinding[];
+  notes: string[];
+  ms: number;
+}
+
+export const ROUTE_TOL = 0.004;
+
+/** Header support zones at the first layer above each headed opening's top. */
+function headerZones(p: Project, arch: LayerArch): Vec[][][] {
+  const zones: Vec[][][] = [];
+  const lh = p.assembly.layerHeight;
+  for (const o of p.openings) {
+    if (!o.header) continue;
+    const top = o.sill + o.height;
+    if (!(arch.zBottom >= top - lh * 0.5 - 1e-9 && arch.zBottom < top + lh * 1.5)) continue;
+    const wl = arch.walls.get(o.hostId);
+    if (!wl) continue;
+    const half = (o.width * wl.k) / 2 + p.material.beadWidth;
+    const sc = o.s * wl.k;
+    const pts: Vec[] = [];
+    const w2 = wl.width / 2 + p.material.beadWidth;
+    const n = 16;
+    for (let i = 0; i <= n; i++) pts.push(mapST(wl.world, sc - half + (2 * half * i) / n, wl.center - w2));
+    for (let i = n; i >= 0; i--) pts.push(mapST(wl.world, sc - half + (2 * half * i) / n, wl.center + w2));
+    pts.push(pts[0]);
+    zones.push([pts]);
+  }
+  void frameAt;
+  return zones;
+}
+
+export function generate(p: Project, onProgress?: (done: number, total: number) => void): GenerationResult {
+  const t0 = Date.now();
+  const N = layerCount(p);
+  const topo = newTopologyCache();
+  const curves = new CurveCache();
+  const layers: LayerResult[] = [];
+  const findings: SupportFinding[] = [];
+  const notes = new Set<string>();
+  let state: LayerGenState | null = null;
+  let prevBeads: Bead[] | null = null;
+  let seam: Vec = p.routing.start ?? { x: 0, y: 0 };
+  for (let i = 0; i < N; i++) {
+    const arch = evaluateLayer(p, i, topo, curves);
+    const g = generateLayer(p, arch, state);
+    state = g.state;
+    g.notes.forEach((n) => notes.add(n));
+    const f = finalSupport(prevBeads, g.beads, i, arch.z, p.material, headerZones(p, arch));
+    findings.push(...f);
+    const trails = buildTrails(g.beads);
+    const ord = orderTrails(trails, { start: seam, direction: p.routing.direction });
+    if (ord.firstPrint && !p.routing.start) seam = ord.firstPrint;
+    const runs = ord.runs
+      .filter((r, k) => !(k === 0 && r.kind === 'travel')) // inter-layer travel is added by the plan
+      .map((r) => (r.kind === 'print' ? { ...r, pts: simplify(r.pts, ROUTE_TOL) } : r));
+    const anchors: LayerResult['anchors'] = [];
+    for (const ch of arch.chains) {
+      for (const a of g.anchors.get(ch.id) ?? []) anchors.push({ chainId: ch.id, ...a, p: mapST(ch.curve, a.s, ch.center) });
+    }
+    for (const u of g.unsolved) notes.add(`Layer ${i + 1}: ${u.message}`);
+    layers.push({
+      index: i,
+      z: arch.z,
+      zBottom: arch.zBottom,
+      stateId: arch.section.stateId,
+      beads: g.beads,
+      runs,
+      anchors,
+      notes: g.notes,
+      unsolved: g.unsolved,
+      trails: trails.length,
+    });
+    prevBeads = g.beads;
+    onProgress?.(i + 1, N);
+  }
+  return { hash: constructionHash(p), layers, findings, notes: [...notes], ms: Date.now() - t0 };
+}
+
+export interface PrelimResult {
+  findings: PrelimFinding[];
+  openings: { id: string; valid: boolean; hint: string; maxStep: number; needsHeader: boolean }[];
+  envelopes: EnvPiece[][];
+}
+
+/** Fast preliminary Assembly analysis (architecture only). */
+export function preliminary(p: Project, keepEnvelopes = false): PrelimResult {
+  const N = layerCount(p);
+  const topo = newTopologyCache();
+  const curves = new CurveCache();
+  const findings: PrelimFinding[] = [];
+  const envs: EnvPiece[][] = [];
+  let prev: EnvPiece[] = [];
+  for (let i = 0; i < N; i++) {
+    const arch = evaluateLayer(p, i, topo, curves);
+    const env = envelopePieces(arch);
+    if (i > 0) {
+      const hz = headerZones(p, arch);
+      findings.push(...prelimSupport(prev, env, i, arch.z, p.material.maxOverhang, (q) => hz.some((rings) => pointInRings(q, rings))));
+    }
+    if (keepEnvelopes) envs.push(env);
+    prev = env;
+  }
+  const openings = p.openings.map((o) => {
+    const c = checkOpening(o, p.assembly.layerHeight, p.material);
+    return { id: o.id, valid: c.valid, hint: c.hint, maxStep: c.maxStep, needsHeader: c.needsHeader };
+  });
+  return { findings, openings, envelopes: envs };
+}
