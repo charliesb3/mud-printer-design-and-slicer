@@ -124,6 +124,76 @@ export function sampleRing(r: Vec[], step: number): Vec[] {
   return out;
 }
 
+
+/** Spatial index over ring segments: near-distance queries and even-odd containment. */
+class RingIndex {
+  private cells = new Map<string, [Vec, Vec][]>();
+  private rows = new Map<number, [Vec, Vec][]>();
+  constructor(pieces: EnvPiece[], private cell = 2) {
+    for (const pc of pieces)
+      for (const r of pc.rings)
+        for (let i = 0; i + 1 < r.length; i++) {
+          const a = r[i];
+          const b = r[i + 1];
+          const x0 = Math.floor(Math.min(a.x, b.x) / cell);
+          const x1 = Math.floor(Math.max(a.x, b.x) / cell);
+          const y0 = Math.floor(Math.min(a.y, b.y) / cell);
+          const y1 = Math.floor(Math.max(a.y, b.y) / cell);
+          for (let x = x0; x <= x1; x++)
+            for (let y = y0; y <= y1; y++) {
+              const k = `${x},${y}`;
+              if (!this.cells.has(k)) this.cells.set(k, []);
+              this.cells.get(k)!.push([a, b]);
+            }
+          for (let y = y0; y <= y1; y++) {
+            if (!this.rows.has(y)) this.rows.set(y, []);
+            this.rows.get(y)!.push([a, b]);
+          }
+        }
+  }
+  /** true when some boundary segment is within `d` of p */
+  near(p: Vec, d: number): boolean {
+    const gx = Math.floor(p.x / this.cell);
+    const gy = Math.floor(p.y / this.cell);
+    const r = Math.ceil(d / this.cell);
+    const d2 = d * d;
+    for (let dx = -r; dx <= r; dx++)
+      for (let dy = -r; dy <= r; dy++) {
+        const segs = this.cells.get(`${gx + dx},${gy + dy}`);
+        if (segs) for (const [a, b] of segs) if (closestOnSegment(p, a, b).d2 <= d2) return true;
+      }
+    return false;
+  }
+  /** distance to the nearest boundary within `max` (else max) */
+  dist(p: Vec, max: number): number {
+    const gx = Math.floor(p.x / this.cell);
+    const gy = Math.floor(p.y / this.cell);
+    const r = Math.ceil(max / this.cell);
+    let best = max * max;
+    for (let dx = -r; dx <= r; dx++)
+      for (let dy = -r; dy <= r; dy++) {
+        const segs = this.cells.get(`${gx + dx},${gy + dy}`);
+        if (segs) for (const [a, b] of segs) best = Math.min(best, closestOnSegment(p, a, b).d2);
+      }
+    return Math.sqrt(best);
+  }
+  /** even-odd containment over all rings (ray toward +x) */
+  inside(p: Vec): boolean {
+    const segs = this.rows.get(Math.floor(p.y / this.cell)) ?? [];
+    let c = false;
+    for (const [a, b] of segs) {
+      if (a.y > p.y !== b.y > p.y && p.x < ((b.x - a.x) * (p.y - a.y)) / (b.y - a.y) + a.x) c = !c;
+    }
+    return c;
+  }
+}
+
+function signature(pieces: EnvPiece[]): string {
+  return pieces
+    .map((pc) => pc.rings.map((r) => `${r.length}:${r.reduce((a, q) => a + q.x * 1.37 + q.y * 0.71, 0).toFixed(4)}`).join('/'))
+    .join('|');
+}
+
 export interface PrelimFinding {
   layer: number;
   z: number;
@@ -136,17 +206,17 @@ export interface PrelimFinding {
 export function prelimSupport(prev: EnvPiece[], cur: EnvPiece[], layer: number, z: number, maxOverhang: number, skip?: (p: Vec) => boolean): PrelimFinding[] {
   const res: PrelimFinding[] = [];
   if (prev.length === 0) return res;
+  if (signature(prev) === signature(cur)) return res; // identical envelope: nothing new to support
+  const idx = new RingIndex(prev);
   for (const piece of cur) {
     let worst: PrelimFinding | null = null;
     for (const ring of piece.rings) {
-      for (const p of sampleRing(ring, 0.5)) {
-        if (prev.some((q) => pointInRings(p, q.rings))) continue;
+      for (const p of sampleRing(ring, 0.75)) {
+        if (idx.near(p, maxOverhang + 1e-6)) continue; // within reach of the boundary below
+        if (idx.inside(p)) continue; // over material below
         if (skip && skip(p)) continue;
-        let d = Infinity;
-        for (const q of prev) d = Math.min(d, distToRings(p, q.rings));
-        if (d > maxOverhang + 1e-6) {
-          if (!worst || d > worst.overhang) worst = { layer, z, at: p, overhang: d, wallIds: piece.wallIds };
-        }
+        const d = idx.dist(p, 50);
+        if (!worst || d > worst.overhang) worst = { layer, z, at: p, overhang: d, wallIds: piece.wallIds };
       }
     }
     if (worst) res.push(worst);

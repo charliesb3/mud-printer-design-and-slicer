@@ -85,6 +85,9 @@ export function View3D({ mode }: { mode: View3DMode }) {
     return g;
   }, [project.machine]);
 
+  // expensive inputs, independent of the inspected layer
+  const pre = useMemo(() => (mode === 'envelope' ? preliminary(project, true) : null), [mode, project]);
+
   // content
   useEffect(() => {
     const c = ctx.current;
@@ -95,7 +98,7 @@ export function View3D({ mode }: { mode: View3DMode }) {
     c.nozzle.visible = false;
     const lh = project.assembly.layerHeight;
     if (mode === 'envelope') {
-      const pre = preliminary(project, true);
+      if (!pre) return;
       const pos: number[] = [];
       const sel: number[] = [];
       pre.envelopes.forEach((pieces, i) => {
@@ -163,7 +166,7 @@ export function View3D({ mode }: { mode: View3DMode }) {
       buildSim(c, plan, lh, project.systems.map((x) => x.id));
     }
     void 0;
-  }, [mode, project, gen, plan, timing, layer, frame, lc.construction]);
+  }, [mode, project, gen, plan, timing, layer, frame, lc.construction, pre]);
 
   // frame the building once per mode (and when it first gets content)
   const framed = useRef<string>('');

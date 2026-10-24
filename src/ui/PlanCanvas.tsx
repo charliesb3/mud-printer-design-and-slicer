@@ -49,6 +49,7 @@ export function PlanCanvas() {
   const spaceDown = useRef(false);
   const fitted = useRef(false);
   const focusRef = useRef<{ x: number; y: number; t: number } | null>(null);
+  const archCache = useRef<{ project: Project; key: string; arch: ReturnType<typeof evaluateLayer>; pieces: ReturnType<typeof envelopePieces> } | null>(null);
   const st = useStore();
   const { project, tool, sel, activeState, stage } = st;
 
@@ -202,14 +203,20 @@ export function PlanCanvas() {
     const designView = s.stage === 'design';
     const N = layerCount(P);
     const li = Math.max(0, Math.min(N - 1, s.layer));
-    const arch = designView
-      ? evaluateLayer(P, 0, undefined, globalCurves, { stateId: s.activeState, identity: true })
-      : evaluateLayer(P, li);
+    // architecture of the displayed layer, cached per project state / layer / view
+    const archKey = `${designView ? 'd:' + s.activeState : 'l:' + li}`;
+    let cached = archCache.current;
+    if (!cached || cached.project !== P || cached.key !== archKey) {
+      const a = designView ? evaluateLayer(P, 0, undefined, globalCurves, { stateId: s.activeState, identity: true }) : evaluateLayer(P, li);
+      cached = { project: P, key: archKey, arch: a, pieces: envelopePieces(a) };
+      archCache.current = cached;
+    }
+    const arch = cached.arch;
     const stateId = arch.section.stateId;
 
     // architectural envelope
     if (s.showEnvelope && arch.chains.length) {
-      const pieces = envelopePieces(arch);
+      const pieces = cached.pieces;
       for (const pc of pieces) {
         const selected = pc.wallIds.some((w) => s.sel.walls.includes(w));
         g.beginPath();
