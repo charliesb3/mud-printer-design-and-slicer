@@ -17,6 +17,8 @@ export interface MotifState {
   rho: number;
   /** progressive-closure stub length (Infinity once closed / on the ground) */
   stub: number;
+  /** square-jamb bar coverage (lateral t intervals) */
+  cov?: [number, number][];
 }
 
 export interface GenCtx {
@@ -28,6 +30,8 @@ export interface GenCtx {
   notes: string[];
   prevMotifs: Map<string, MotifState>;
   motifs: Map<string, MotifState>;
+  /** free ends move relative to the construction through Z (Preserve Physical with changing scale) */
+  movingEnds: boolean;
 }
 
 export interface ChainOutput {
@@ -164,7 +168,7 @@ export function generateChain(ctx: GenCtx, ch: Chain): ChainOutput {
     }
     const flatFrac = Math.min(1, (b * 0.6) / Math.max(1e-6, rOuter));
     // jambs are square (their cross bar supports the merge when an opening closes)
-    const target = g.b.kind === 'jamb' ? 0 : roundTarget ? 1 : flatFrac;
+    const target = isSquare(g) ? 0 : roundTarget ? 1 : flatFrac;
     const rate = (3 * ovh) / Math.max(1e-6, rOuter);
     const closed = 2 * stub >= 2 * rOuter - 1e-9;
     let rho: number;
@@ -364,8 +368,10 @@ export function generateChain(ctx: GenCtx, ch: Chain): ChainOutput {
     } else {
       const g0 = boundGeom(iv, 0);
       const g1 = boundGeom(iv, 1);
-      const z0 = g0.b.kind === 'junction' ? b * 1.5 : capDepth(sys.endStyle) + b / 2;
-      const z1 = g1.b.kind === 'junction' ? b * 1.5 : capDepth(sys.endStyle) + b / 2;
+      const zoneOf = (g: BoundGeom) =>
+        g.b.kind === 'junction' ? b * 1.5 : isSquare(g) ? (spec.type === 'chained' ? spec.amp + b * 0.75 : b * 0.75) : capDepth(sys.endStyle) + b / 2;
+      const z0 = zoneOf(g0);
+      const z1 = zoneOf(g1);
       const a0 = g0.inner + z0;
       const a1 = g1.inner - z1;
       let runs: Run[] = a1 >= a0 ? [{ a: a0, b: a1 }] : [];
@@ -440,7 +446,7 @@ export function generateChain(ctx: GenCtx, ch: Chain): ChainOutput {
 
     // extension limits for each sequence (strands grow into zones up to a clean phase)
     const zgeo = (ang: number) => (ch.width / 2) * Math.tan(Math.min(Math.abs(ang), 2.6) / 2) + b * 0.5;
-    const lim: { lo: number; hi: number; cornerAfter?: { s: number; angle: number } }[] = seqs.map((sq) => ({ lo: sq[0].s, hi: sq[sq.length - 1].s }));
+    const lim: { lo: number; hi: number; exactLo?: boolean; exactHi?: boolean; cornerAfter?: { s: number; angle: number } }[] = seqs.map((sq) => ({ lo: sq[0].s, hi: sq[sq.length - 1].s }));
     const between = (i: number, nextFirst: number, wrapShift: number) => {
       const last = seqs[i][seqs[i].length - 1].s;
       const c = cornerBetween(last, nextFirst + wrapShift);
@@ -460,11 +466,14 @@ export function generateChain(ctx: GenCtx, ch: Chain): ChainOutput {
     } else {
       const g0 = boundGeom(iv, 0);
       const g1 = boundGeom(iv, 1);
-      lim[0].lo = g0.inner + b / 2 + (g0.b.kind === 'junction' ? b : capDepth(sys.endStyle));
-      lim[seqs.length - 1].hi = g1.inner - b / 2 - (g1.b.kind === 'junction' ? b : capDepth(sys.endStyle));
+      // square bounds (jambs, cuts, trims): strands follow the lattice right up to the jamb line
+      lim[0].lo = g0.inner + b / 2 + (isSquare(g0) ? 0 : g0.b.kind === 'junction' ? b : capDepth(sys.endStyle));
+      lim[0].exactLo = isSquare(g0);
+      lim[seqs.length - 1].hi = g1.inner - b / 2 - (isSquare(g1) ? 0 : g1.b.kind === 'junction' ? b : capDepth(sys.endStyle));
+      lim[seqs.length - 1].exactHi = isSquare(g1);
     }
 
-    const built = seqs.map((sq, i) => buildSequence(sq, lim[i].lo, lim[i].hi));
+    const built = seqs.map((sq, i) => buildSequence(sq, lim[i].lo, lim[i].hi, !!lim[i].exactLo, !!lim[i].exactHi));
     // motifs
     const n = built.length;
     if (iv.loop) {
@@ -472,9 +481,11 @@ export function generateChain(ctx: GenCtx, ch: Chain): ChainOutput {
     } else {
       const g0 = boundGeom(iv, 0);
       const g1 = boundGeom(iv, 1);
-      boundMotif(built[0].startTerms, g0);
+      if (isSquare(g0)) barMotif(built[0].startTerms, g0, iv);
+      else boundMotif(built[0].startTerms, g0);
       for (let i = 0; i + 1 < n; i++) linkSeq(built[i], built[i + 1], lim[i].cornerAfter);
-      boundMotif(built[n - 1].endTerms, g1);
+      if (isSquare(g1)) barMotif(built[n - 1].endTerms, g1, iv);
+      else boundMotif(built[n - 1].endTerms, g1);
     }
   }
 
@@ -512,7 +523,11 @@ export function generateChain(ctx: GenCtx, ch: Chain): ChainOutput {
   }
 
   /** Terminal positions: the clean phase nearest the limits, never beyond them. */
-  function terminalRange(sq: Anchor[], lo: number, hi: number): [number, number] {
+  function terminalRange(sq: Anchor[], lo: number, hi: number, exactLo = false, exactHi = false): [number, number] {
+    if (exactLo || exactHi) {
+      const [a0, e0] = exactLo && exactHi ? [lo, hi] : terminalRange(sq, lo, hi);
+      return [exactLo ? lo : a0, exactHi ? Math.max(exactLo ? lo : a0, hi) : e0];
+    }
     const phi = phaseFn(sq);
     const gp = goodPhase();
     const sA = sq[0].s;
@@ -558,40 +573,103 @@ export function generateChain(ctx: GenCtx, ch: Chain): ChainOutput {
     return { p, d: norm(sub(q, p)), s: a.s, t: a.t, ds: (c.s - a.s) / L, dt: (c.t - a.t) / L, beadId, end };
   }
 
-  function buildSequence(sq: Anchor[], lo: number, hi: number): BuiltSeq {
+  function buildSequence(sq: Anchor[], lo: number, hi: number, exactLo = false, exactHi = false): BuiltSeq {
     const startTerms: Term[] = [];
     const endTerms: Term[] = [];
     if (spec.type === 'skin-web') {
       const tAt = (a: Anchor) => ch.center + (a.j % 2 === 0 ? -spec.h : spec.h);
+      const budget = mat.maxOverhang * 0.95;
+      const ground = ctx.arch.index === 0;
       for (let i = 0; i + 1 < sq.length; i++) {
         const x = sq[i];
         const y = sq[i + 1];
         if (y.j - x.j !== 1) continue;
-        // straight chord between the skin nodes
-        addBead([mapST(C, x.s, tAt(x)), mapST(C, y.s, tAt(y))], 'web', false, [
-          { end: 0, chainId: ch.id, role: 'lane' },
-          { end: 1, chainId: ch.id, role: 'lane' },
-        ]);
+        const P = mapST(C, x.s, tAt(x));
+        const Q = mapST(C, y.s, tAt(y));
+        const L = dist(P, Q);
+        // a web diagonal that newly appears over open cavity grows from both skin nodes
+        const key = `web:${x.id}:${y.id}`;
+        const prev = ctx.prevMotifs.get(key);
+        let full = ground || (prev !== undefined && prev.stub === Infinity);
+        let grown = prev && prev.stub !== Infinity ? prev.stub + budget : budget;
+        if (!full && 2 * grown >= L) full = true;
+        ctx.motifs.set(key, { sRef: 0, age: (prev?.age ?? -1) + 1, rho: 0, stub: full ? Infinity : grown });
+        const att = (end: 0 | 1) => [{ end, chainId: ch.id, role: 'lane' as const }];
+        if (full) {
+          addBead([P, Q], 'web', false, [
+            { end: 0, chainId: ch.id, role: 'lane' },
+            { end: 1, chainId: ch.id, role: 'lane' },
+          ]);
+        } else {
+          if (!ctx.notes.includes(`progressive:${ch.parts[0].wallId}`)) ctx.notes.push(`progressive:${ch.parts[0].wallId}`);
+          const d = norm(sub(Q, P));
+          addBead([P, add(P, mul(d, grown))], 'web', false, att(0));
+          addBead([Q, sub(Q, mul(d, grown))], 'web', false, att(0));
+        }
       }
       return { startTerms, endTerms, sStart: sq[0].s, sEnd: sq[sq.length - 1].s };
     }
-    const [sA, sB] = terminalRange(sq, lo, hi);
+    const [sA, sB] = terminalRange(sq, lo, hi, exactLo, exactHi);
     const phi = phaseFn(sq);
     if (spec.type === 'chained') {
       for (let r = 0; r < 2; r++) {
         const st = coilST(sq, r);
-        const f0 = phi(sA);
-        const f1 = phi(sB);
-        const n = Math.max(2, Math.ceil((Math.abs(f1 - f0) / (2 * Math.PI)) * 72));
-        const pts: Vec[] = [];
-        for (let q = 0; q <= n; q++) {
-          const x = st(f0 + ((f1 - f0) * q) / n);
-          pts.push(mapST(C, x.s, x.t));
+        // a coil loops back and forth in s: at a square bound every loop part beyond the
+        // jamb line is cut away and the remaining pieces end on the line (attached to the bar)
+        // loops reach ±ρ around their advance point: scan far enough to catch every inside part
+        const reach = 2 * Math.PI * (spec.amp / spec.pitch + 1);
+        const fS = exactLo ? phi(lo) - reach : phi(sA);
+        const fE = exactHi ? phi(hi) + reach : phi(sB);
+        const inside = (x: { s: number }) => (!exactLo || x.s >= lo - 1e-9) && (!exactHi || x.s <= hi + 1e-9);
+        const N = Math.max(4, Math.ceil(Math.abs(fE - fS) / 0.05));
+        const pieces: { f: number; x: { s: number; t: number } }[][] = [];
+        let cur: { f: number; x: { s: number; t: number } }[] = [];
+        const edge = (fa: number, fb: number) => {
+          // bisection to the jamb line between an inside sample fa and an outside sample fb
+          let a = fa;
+          let c = fb;
+          for (let it = 0; it < 40; it++) {
+            const m = (a + c) / 2;
+            if (inside(st(m))) a = m;
+            else c = m;
+          }
+          const x = st(a);
+          const lim = exactHi && x.s > (lo + hi) / 2 ? hi : lo;
+          return { f: a, x: { s: lim, t: x.t } };
+        };
+        let prevF = fS;
+        let prevIn = inside(st(fS));
+        if (prevIn) cur.push({ f: fS, x: st(fS) });
+        for (let q = 1; q <= N; q++) {
+          const f = fS + ((fE - fS) * q) / N;
+          const x = st(f);
+          const isIn = inside(x);
+          if (isIn && !prevIn) cur = [edge(f, prevF)];
+          if (isIn) cur.push({ f, x });
+          if (!isIn && prevIn) {
+            cur.push(edge(prevF, f));
+            pieces.push(cur);
+            cur = [];
+          }
+          prevF = f;
+          prevIn = isIn;
         }
-        const bead = addBead(pts, 'coil');
-        const id = bead ? bead.id : -1;
-        startTerms.push(makeTerm(st, f0, -1e-3, id, 0));
-        endTerms.push(makeTerm(st, f1, 1e-3, id, 1));
+        if (cur.length) pieces.push(cur);
+        for (const pc of pieces) {
+          if (pc.length < 2) continue;
+          const pts = pc.map((q) => mapST(C, q.x.s, q.x.t));
+          const bead = addBead(pts, 'coil');
+          const id = bead ? bead.id : -1;
+          const a = pc[0];
+          const e = pc[pc.length - 1];
+          const termAt = (q: typeof a, p: Vec, out: number, endIdx: 0 | 1): Term => ({ p, d: mul(tangentAt(C, q.x.s), out), s: q.x.s, t: q.x.t, ds: out, dt: 0, beadId: id, end: endIdx });
+          if (exactLo && Math.abs(a.x.s - lo) < 1e-6) startTerms.push(termAt(a, pts[0], -1, 0));
+          else if (exactHi && Math.abs(a.x.s - hi) < 1e-6) endTerms.push(termAt(a, pts[0], 1, 0));
+          else if (a.f <= fS + 1e-9) startTerms.push(makeTerm(st, a.f, -1e-3, id, 0));
+          if (exactHi && Math.abs(e.x.s - hi) < 1e-6) endTerms.push(termAt(e, pts[pts.length - 1], 1, 1));
+          else if (exactLo && Math.abs(e.x.s - lo) < 1e-6) startTerms.push(termAt(e, pts[pts.length - 1], -1, 1));
+          else if (e.f >= fE - 1e-9) endTerms.push(makeTerm(st, e.f, 1e-3, id, 1));
+        }
       }
       return { startTerms, endTerms, sStart: sA, sEnd: sB };
     }
@@ -743,6 +821,69 @@ export function generateChain(ctx: GenCtx, ch: Chain): ChainOutput {
     const B2 = lerp(X.p, y.p, f / lb);
     const fil = cubic(A2, lerp(A2, X.p, 0.55), lerp(B2, X.p, 0.55), B2, 16);
     return [x.p, ...fil, y.p];
+  }
+
+  /**
+   * Square ends: jambs, cuts, trims, and free ends that move through Z. Strands
+   * run along the lattice right up to them, so a moving end never forces a
+   * motif to jump; decorative caps are kept for static free ends.
+   */
+  function isSquare(g: BoundGeom): boolean {
+    return g.b.kind === 'jamb' || g.b.kind === 'cut' || g.b.kind === 'trim' || (g.b.kind === 'free' && ctx.movingEnds);
+  }
+
+  /**
+   * Square jamb: a bar along the jamb cross-section from face to face that the
+   * strand ends attach to. Where it newly appears over existing construction it
+   * grows from the strand ends by at most the per-layer overhang budget.
+   */
+  function barMotif(terms: Term[], g: BoundGeom, iv: Interval) {
+    if (terms.length === 0) return;
+    void iv;
+    const sorted = [...terms].sort((x, y) => x.t - y.t);
+    const tlo = ch.center - spec.h;
+    const thi = ch.center + spec.h;
+    const ts = sorted.map((x) => Math.max(tlo, Math.min(thi, x.t)));
+    // persisted coverage of the bar
+    const ovh = mat.maxOverhang;
+    const budget = ovh * 0.95;
+    const w = chainToWall(ch, g.start ? g.s + 1e-6 : g.s - 1e-6);
+    const part = ch.parts.find((q) => q.wallId === w.wallId)!;
+    const key = `${w.wallId}|${g.start !== part.reversed ? 'a' : 'b'}|${g.b.kind}|${g.b.id ?? ''}`;
+    const prev = ctx.prevMotifs.get(key);
+    const moved = prev ? Math.abs(prev.sRef * ch.k - w.s) : Infinity;
+    let raw: [number, number][];
+    if (ctx.arch.index === 0) raw = [[tlo, thi]];
+    else {
+      raw = ts.map((t) => [t - budget, t + budget] as [number, number]);
+      if (prev?.cov && moved <= budget) {
+        const grow = Math.sqrt(Math.max(0, budget * budget - moved * moved));
+        for (const [a, e] of prev.cov) raw.push([a - grow, e + grow]);
+      }
+    }
+    raw = raw.map(([a, e]) => [Math.max(tlo, a), Math.min(thi, e)] as [number, number]).filter(([a, e]) => e > a).sort((x, y) => x[0] - y[0]);
+    const covered: [number, number][] = [];
+    for (const [a, e] of raw) {
+      const last = covered[covered.length - 1];
+      if (last && a <= last[1] + 1e-9) last[1] = Math.max(last[1], e);
+      else covered.push([a, e]);
+    }
+    const closed = covered.length === 1 && covered[0][0] <= tlo + 1e-9 && covered[0][1] >= thi - 1e-9;
+    ctx.motifs.set(key, { sRef: w.s / ch.k, age: (prev?.age ?? -1) + 1, rho: 0, stub: closed ? Infinity : 0, cov: covered });
+    if (!closed && !ctx.notes.includes(`progressive:${w.wallId}`)) ctx.notes.push(`progressive:${w.wallId}`);
+    const sTip = sorted[0].s;
+    for (const [a, e] of covered) {
+      const cuts = [a, ...ts.filter((t) => t > a + 1e-9 && t < e - 1e-9), e];
+      for (let i = 0; i + 1 < cuts.length; i++) {
+        if (cuts[i + 1] - cuts[i] < 1e-6) continue;
+        const pts = [mapST(C, sTip, cuts[i]), mapST(C, sTip, cuts[i + 1])];
+        sorted.forEach((x) => {
+          if (Math.abs(x.t - cuts[i]) < 1e-9) pts[0] = x.p;
+          if (Math.abs(x.t - cuts[i + 1]) < 1e-9) pts[1] = x.p;
+        });
+        addBead(pts, 'cap');
+      }
+    }
   }
 
   function boundMotif(terms: Term[], g: BoundGeom) {

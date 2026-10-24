@@ -397,3 +397,27 @@ describe('A22 machine envelope', () => {
     expect(Math.max(...g.layers[0].beads.flatMap((b) => b.pts.map((q) => q.x)))).toBeGreaterThan(139);
   });
 });
+
+describe('A8 physical transitions in every Wall System', () => {
+  for (const sys of SYSTEMS) {
+    it(`${sys}: supportable expansion (births included) produces no support findings`, () => {
+      const p = project();
+      p.assembly.scaleMode = 'preserve-physical';
+      p.assembly.center = { x: 60, y: 60 };
+      p.assembly.sections[0].end = { dx: 0, dy: 0, rot: 0, scale: 1.3 };
+      addWall(p, line(10, 60, 110, 60), { systemId: `sys_${sys}` });
+      const g = generate(p);
+      expect(g.findings.length).toBe(0);
+      expect(worstEscape(p, g.layers.filter((_, i) => i % 6 === 0)).d).toBeLessThan(0.1);
+    });
+    it(`${sys}: a self-supporting diamond opening starts and closes without findings`, () => {
+      const p = project();
+      p.material.maxOverhang = 0.5;
+      p.assembly.sections[0].height = 30;
+      const w = addWall(p, line(10, 60, 110, 60), { systemId: `sys_${sys}` });
+      p.openings.push(makeOpening(w.id, 50, { shape: 'diamond', width: 14, sill: 4, height: 22 }));
+      const g = generate(p);
+      expect(g.findings.length).toBe(0);
+    });
+  }
+});

@@ -17,13 +17,15 @@ Read docs/ARCHITECTURE.md, docs/DECISIONS.md, docs/MUDJOB_CONTRACT.md first.
 - [x] .mudjob export validated by the controller's own parser
 - [x] UI: Designer (tools, snapping, handles, variants, inspector), Assembly, Systems, Simulation, Export
 - [x] A1 E2E passes in browser
-- [ ] Remaining acceptance scenarios A2–A22 automation + visual checks
+- [x] Engine-level acceptance suite A2–A22 (tests/unit/acceptance.test.ts) + persistence (A8/A9)
+- [x] Visual scenario renders (scripts/debugScenarios.ts): A8 stacks, diamond openings, junctions, THIN excursions, end vocabulary
+- [ ] UI E2E for A3, A4, A16, A17, A20, A21, A22 + UI visual checks
 - [ ] Final audit
 
 ## Known issues / TODO
-- Corner motifs for strand systems: rank-preserving sweeps (no crossing at corner) — revisit vs Celtic reference.
 - 3D envelope view recomputes preliminary analysis on layer change (perf).
+- Appearing/disappearing junction motifs (e.g. Variant removing a T-branch) are reported by final support, not solved (deferred class).
 
 ## Test state
-- Vitest: geom, arch, persistence (A8/A9) — all passing.
+- Vitest: geom, arch, persistence (A8/A9), acceptance (75 tests) — all passing.
 - Playwright: a01_workflow passing.

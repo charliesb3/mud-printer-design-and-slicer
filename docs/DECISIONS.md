@@ -36,3 +36,19 @@ Each entry: decision — rationale (source priority: requirements → acceptance
     travel 1200 in/min, lift Z 18 in, envelope 120×120, grid 12.
 12. The repository folder `references:` was renamed to `references/` (the
     documents refer to `references/`).
+13. **Evolving end motifs.** Jambs, cut ends and trims are *square*: strands /
+    lanes follow the persistent lattice right up to the jamb line and a bar
+    closes the jamb. A newly appearing bar grows from the material below by
+    ≤ Maximum Overhang per layer (diagonal budget when the jamb also moves);
+    until it closes the jamb is reported as "closing progressively" (note, not
+    an error). This is what makes openings close (merge) and start (sill)
+    supported. Static free ends keep the decorative vocabulary (flat /
+    rounded / looped); free ends that move through Z (Preserve Physical with
+    changing scale) are square so births never make a cap jump.
+14. **Curvature-aware opening validation.** On curved hosts the outer face's
+    jamb step is larger than the centreline step by (R + w/2)/R; preliminary
+    validation includes it so it agrees with bead-level support.
+15. **Preliminary vs final.** Preliminary (architecture-only) validity never
+    suppresses final findings: e.g. an opening exactly at the overhang limit
+    passes preliminary validation but the bead-level merge of a Hollow wall
+    needs a closed jamb bar first and is reported.

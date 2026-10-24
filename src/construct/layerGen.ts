@@ -1,6 +1,7 @@
 import type { Project } from '../model/types';
 import type { LayerArch, Chain } from '../arch/layer';
-import { Vec, dist, closestOnSegment, segIntersect, sub, norm } from '../geom/vec';
+import { Vec, dist, closestOnSegment, segIntersect, sub, norm, add, mul, lerp, lineIntersect } from '../geom/vec';
+import { cubic } from './mapping';
 import type { Bead, Cell, Terminal, LayerConstruction } from './types';
 import { generateChain, GenCtx, MotifState } from './chainGen';
 import { connector } from './motifs';
@@ -31,6 +32,7 @@ export function generateLayer(p: Project, arch: LayerArch, prev: LayerGenState |
     notes: [],
     prevMotifs: prev ? prev.motifs : new Map(),
     motifs: new Map(),
+    movingEnds: p.assembly.scaleMode === 'preserve-physical' && p.assembly.sections.some((x) => Math.abs(x.end.scale - 1) > 1e-9),
   };
   let beads: Bead[] = [];
   const terminals: Terminal[] = [];
@@ -111,6 +113,25 @@ export function generateLayer(p: Project, arch: LayerArch, prev: LayerGenState |
     if (done.has(key) || done.has(key2)) continue;
     done.add(key);
     const src = beads.find((x) => x.id === t.beadId) ?? beads[0];
+    const bt = beads.find((x) => x.id === t.beadId);
+    const bo = beads.find((x) => x.id === other.beadId);
+    if (bt && bo && bt.role === 'connector' && bo.role === 'connector') {
+      // both sides are strand connectors: one smooth sweep from strand end to strand end
+      const A = bt.pts[0];
+      const B = bo.pts[0];
+      const dA = norm(sub(bt.pts[1], bt.pts[0]));
+      const dB = norm(sub(bo.pts[1], bo.pts[0]));
+      const X = lineIntersect(A, dA, B, dB);
+      if (X && X.t > 1e-6 && X.u > 1e-6) {
+        const f = Math.min(X.t, X.u) * 0.45;
+        const A2 = add(X.p, mul(norm(sub(A, X.p)), f));
+        const B2 = add(X.p, mul(norm(sub(B, X.p)), f));
+        const fil = cubic(A2, lerp(A2, X.p, 0.55), lerp(B2, X.p, 0.55), B2, 16);
+        beads = beads.filter((x) => x !== bt && x !== bo);
+        beads.push(newBead(src, [A, ...fil, B], { role: 'connector', wallIds: [t.wallId, other.wallId] }));
+        continue;
+      }
+    }
     if (dist(t.point, other.point) > 1e-6) {
       beads.push(newBead(src, connector(t.point, t.dir, other.point, norm(sub({ x: 0, y: 0 }, other.dir)), 12), { role: 'connector', wallIds: [t.wallId, other.wallId] }));
     }
