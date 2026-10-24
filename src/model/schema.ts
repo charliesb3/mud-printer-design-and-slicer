@@ -37,6 +37,7 @@ export function parseProject(text: string): Project {
     if (!Array.isArray((p as any)[k])) throw new ProjectFormatError(`"${k}" must be a list.`);
   }
   if (!p.systems.length) p.systems = base.systems;
+  for (const w of p.walls) if (w.endShape !== 'round') w.endShape = 'square';
   for (const s of p.systems) Object.assign(s, { ...defaultSystem(s.type, s.id), ...s });
   const ids = new Set(p.walls.map((w) => w.id));
   if (ids.size !== p.walls.length) throw new ProjectFormatError('Duplicate wall ids.');

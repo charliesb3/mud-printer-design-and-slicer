@@ -19,7 +19,7 @@
   },
   "walls": [
     {
-      "id": "w_mvmygvr92pucovv",
+      "id": "w_mvmylfyd2gshjtu",
       "name": "Wall 1",
       "shape": {
         "type": "path",
@@ -39,6 +39,7 @@
       "thickness": 10,
       "alignment": "center",
       "cornerStyle": "miter",
+      "endShape": "square",
       "systemId": "sys_hollow",
       "origin": "base"
     }
@@ -130,7 +131,7 @@
     },
     "sections": [
       {
-        "id": "sec_mvmygvov1h8esxn",
+        "id": "sec_mvmylfv31rkolxh",
         "name": "Section 1",
         "height": 24,
         "stateId": "base",
@@ -148,5 +149,5 @@
     "start": null,
     "direction": "auto"
   },
-  "savedAt": "2026-10-24T22:13:34.668Z"
+  "savedAt": "2026-10-24T22:17:07.541Z"
 }

@@ -122,3 +122,10 @@ export function restoreWall(id: string) {
     if (v) v.removed = v.removed.filter((x) => x !== id);
   });
 }
+
+/** Show a support finding: select its layer and centre the plan view on it. */
+export function focusFinding(layer: number, x: number, y: number) {
+  const s = useStore.getState();
+  s.set({ layer, view: 'plan' });
+  setTimeout(() => window.dispatchEvent(new CustomEvent('mud-focus', { detail: { x, y } })), 30);
+}

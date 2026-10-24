@@ -1,4 +1,6 @@
 import type { LayerArch, Chain, Interval } from './layer';
+import { chainToWall } from './layer';
+import { project } from '../geom/curve';
 import { offsetPath, offsetLoop } from '../geom/offset';
 import { Vec, closestOnSegment } from '../geom/vec';
 import { fitEnd } from '../construct/chainGen';
@@ -27,6 +29,18 @@ function faceLine(ch: Chain, iv: Interval, t: number): Vec[] {
   return pts;
 }
 
+function sOnChain(ch: Chain, q: Vec): number {
+  return project(ch.curve, q).s;
+}
+function trimTo(pts: Vec[], ch: Chain, sMax: number): Vec[] {
+  const kept = pts.filter((q) => sOnChain(ch, q) <= sMax + 1e-6);
+  return kept.length >= 2 ? kept : pts;
+}
+function trimFrom(pts: Vec[], ch: Chain, sMin: number): Vec[] {
+  const kept = pts.filter((q) => sOnChain(ch, q) >= sMin - 1e-6);
+  return kept.length >= 2 ? kept : pts;
+}
+
 export function envelopePieces(arch: LayerArch): EnvPiece[] {
   const out: EnvPiece[] = [];
   for (const ch of arch.chains) {
@@ -38,9 +52,36 @@ export function envelopePieces(arch: LayerArch): EnvPiece[] {
         out.push({ chainId: ch.id, wallIds, rings: [offsetLoop(ch.curve, tL, ch.joinAt), offsetLoop(ch.curve, tR, ch.joinAt)] });
         continue;
       }
-      const left = faceLine(ch, iv, tL);
-      const right = faceLine(ch, iv, tR);
-      const ring = [...right, ...left.slice().reverse()];
+      let left = faceLine(ch, iv, tL);
+      let right = faceLine(ch, iv, tR);
+      // rounded architectural free ends: a half-disc within the wall's length
+      const roundAt = (b: Interval['b0'], s: number) => {
+        if (!b || b.kind !== 'free') return false;
+        const w = arch.walls.get(chainToWall(ch, s).wallId)?.wall;
+        return w?.endShape === 'round';
+      };
+      const r = ch.width / 2;
+      const arc = (sC: number, dir: 1 | -1): Vec[] => {
+        const pts: Vec[] = [];
+        for (let k = 0; k <= 24; k++) {
+          const th = -Math.PI / 2 + (Math.PI * k) / 24;
+          pts.push(mapST(ch.curve, sC + dir * r * Math.cos(th), ch.center + r * Math.sin(th)));
+        }
+        return pts;
+      };
+      let endCap: Vec[] = [];
+      let startCap: Vec[] = [];
+      if (roundAt(iv.b1, iv.s1 - 1e-6) && iv.s1 - iv.s0 > 2 * r) {
+        right = trimTo(right, ch, iv.s1 - r);
+        left = trimTo(left, ch, iv.s1 - r);
+        endCap = arc(iv.s1 - r, 1);
+      }
+      if (roundAt(iv.b0, iv.s0 + 1e-6) && iv.s1 - iv.s0 > 2 * r) {
+        right = trimFrom(right, ch, iv.s0 + r);
+        left = trimFrom(left, ch, iv.s0 + r);
+        startCap = arc(iv.s0 + r, -1).reverse();
+      }
+      const ring = [...right, ...endCap, ...left.slice().reverse(), ...startCap];
       ring.push({ ...ring[0] });
       out.push({ chainId: ch.id, wallIds, rings: [ring] });
     }

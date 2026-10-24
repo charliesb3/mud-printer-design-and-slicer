@@ -70,6 +70,7 @@ export function makeWall(p: Project, shape: Shape, over: Partial<Wall> = {}): Wa
     thickness: 10,
     alignment: 'center',
     cornerStyle: 'miter',
+    endShape: 'square',
     systemId: p.defaultSystemId,
     origin: BASE,
     ...over,

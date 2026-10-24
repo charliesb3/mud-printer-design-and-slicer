@@ -212,10 +212,13 @@ export function generateChain(ctx: GenCtx, ch: Chain): ChainOutput {
       const dir = g.start ? 1 : -1;
       const baseTip = g.start ? g.inner + b / 2 : g.inner - b / 2;
       for (const i of plan.open) arr[i] = g.s; // to the wall end; fitted to the edge after
+      // a rounded architectural end: each lane stops where it meets the end's arc
+      const rEnv = ch.width / 2 - b / 2;
+      const roundPull = (t: number) => (roundEnd(g) ? rEnv - Math.sqrt(Math.max(0, rEnv * rEnv - (t - ch.center) ** 2)) : 0);
       if (plan.pairs.length) {
-        const m = capMotif(iv, g, rOuter, sys.endStyle !== 'flat');
+        const m = capMotif(iv, g, rOuter, sys.endStyle !== 'flat' || roundEnd(g));
         for (const pr of plan.pairs) {
-          const tip = baseTip + dir * pr.level * sp;
+          const tip = baseTip + dir * (pr.level * sp + (N > 2 ? Math.max(roundPull(tl[pr.a]), roundPull(tl[pr.c])) : 0));
           const r = Math.abs(tl[pr.a] - tl[pr.c]) / 2;
           const rho = pr.flat ? Math.min(m.rho * rOuter, b * 0.6, r) : m.rho * r;
           const open = 2 * m.stub < 2 * r - 1e-9;
@@ -225,7 +228,7 @@ export function generateChain(ctx: GenCtx, ch: Chain): ChainOutput {
           capsToDraw.push({ g, a: pr.a, c: pr.c, tip, rho: open ? 0 : rho, stub: open ? m.stub : Infinity });
         }
       }
-      for (const i of plan.dangling) arr[i] = baseTip;
+      for (const i of plan.dangling) arr[i] = baseTip + dir * roundPull(tl[i]);
     };
     applyPlan(plan0, g0, sStart);
     applyPlan(plan1, g1, sEnd);
@@ -1048,7 +1051,14 @@ export function generateChain(ctx: GenCtx, ch: Chain): ChainOutput {
       capNested(sorted.slice(1, n - 1), g, 1, 'rounded');
       return;
     }
-    capNested(sorted, g, 0, sys.endStyle);
+    capNested(sorted, g, 0, roundEnd(g) ? 'rounded' : sys.endStyle);
+  }
+
+  /** Free end whose wall has a rounded architectural end shape. */
+  function roundEnd(g: BoundGeom): boolean {
+    if (g.b.kind !== 'free') return false;
+    const w = ctx.arch.walls.get(chainToWall(ch, g.start ? g.s + 1e-6 : g.s - 1e-6).wallId)?.wall;
+    return w?.endShape === 'round';
   }
 
   /** Nested caps at a bound, built in host (u, v) so they follow the host's curvature. */

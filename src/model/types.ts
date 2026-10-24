@@ -30,6 +30,8 @@ export interface Wall {
   thickness: number;
   alignment: Alignment;
   cornerStyle: CornerStyle;
+  /** architectural shape of free ends */
+  endShape: 'square' | 'round';
   systemId: string;
   /** 'base' or the id of the Variant that introduced it. */
   origin: string;

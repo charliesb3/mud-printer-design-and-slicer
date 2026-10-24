@@ -39,6 +39,7 @@
       "thickness": 10,
       "alignment": "center",
       "cornerStyle": "miter",
+      "endShape": "square",
       "systemId": "sys_skin-web",
       "origin": "base"
     },
@@ -63,6 +64,7 @@
       "thickness": 10,
       "alignment": "left",
       "cornerStyle": "miter",
+      "endShape": "square",
       "systemId": "sys_parallel",
       "origin": "base"
     },
@@ -87,6 +89,7 @@
       "thickness": 10,
       "alignment": "center",
       "cornerStyle": "miter",
+      "endShape": "square",
       "systemId": "sys_thin",
       "origin": "base"
     },
@@ -119,6 +122,7 @@
       "thickness": 10,
       "alignment": "center",
       "cornerStyle": "miter",
+      "endShape": "square",
       "systemId": "sys_linked",
       "origin": "base"
     },
@@ -135,6 +139,7 @@
       "thickness": 10,
       "alignment": "center",
       "cornerStyle": "miter",
+      "endShape": "square",
       "systemId": "sys_chained",
       "origin": "base"
     },
@@ -159,6 +164,7 @@
       "thickness": 10,
       "alignment": "center",
       "cornerStyle": "miter",
+      "endShape": "square",
       "systemId": "sys_interleaved",
       "origin": "v1"
     }
@@ -342,5 +348,5 @@
     "start": null,
     "direction": "auto"
   },
-  "savedAt": "2026-10-24T22:13:42.169Z"
+  "savedAt": "2026-10-24T22:17:14.994Z"
 }

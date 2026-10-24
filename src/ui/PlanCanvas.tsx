@@ -48,6 +48,7 @@ export function PlanCanvas() {
   const hover = useRef<SnapResult | null>(null);
   const spaceDown = useRef(false);
   const fitted = useRef(false);
+  const focusRef = useRef<{ x: number; y: number; t: number } | null>(null);
   const st = useStore();
   const { project, tool, sel, activeState, stage } = st;
 
@@ -108,10 +109,21 @@ export function PlanCanvas() {
     });
     ro.observe(el);
     const onFit = () => fit();
+    const onFocus = (e: Event) => {
+      const { x, y } = (e as CustomEvent).detail as { x: number; y: number };
+      const W = el.clientWidth;
+      const H = el.clientHeight;
+      const scale = Math.max(viewRef.current.scale, 10);
+      viewRef.current = { scale, ox: W / 2 - x * scale, oy: H / 2 + y * scale };
+      focusRef.current = { x, y, t: Date.now() };
+      redraw();
+    };
     window.addEventListener('mud-fit', onFit);
+    window.addEventListener('mud-focus', onFocus);
     return () => {
       ro.disconnect();
       window.removeEventListener('mud-fit', onFit);
+      window.removeEventListener('mud-focus', onFocus);
     };
   }, [fit, redraw]);
 
@@ -424,6 +436,35 @@ export function PlanCanvas() {
         g.arc(t.x, t.y, 4, 0, Math.PI * 2);
         g.stroke();
       }
+    }
+
+    // Assembly: top-cut references and opening validity markers
+    if (s.stage === 'assembly') {
+      for (const c of P.topCuts) {
+        const t = toScreen({ x: c.x, y: c.y });
+        const a = (c.angle * Math.PI) / 180;
+        const t2 = toScreen({ x: c.x + Math.cos(a) * 10, y: c.y + Math.sin(a) * 10 });
+        const sel = s.sel.cut === c.id;
+        g.strokeStyle = sel ? '#1d4ed8' : '#7c2d12';
+        g.fillStyle = g.strokeStyle;
+        g.lineWidth = 2;
+        g.beginPath();
+        g.arc(t.x, t.y, 5, 0, Math.PI * 2);
+        g.moveTo(t.x, t.y);
+        g.lineTo(t2.x, t2.y);
+        g.stroke();
+        g.font = '11px system-ui';
+        g.fillText(`${c.name} (${c.kind})`, t.x + 8, t.y - 8);
+      }
+    }
+    const fr = focusRef.current;
+    if (fr && Date.now() - fr.t < 4000) {
+      const t = toScreen(fr);
+      g.strokeStyle = '#d0021b';
+      g.lineWidth = 3;
+      g.beginPath();
+      g.arc(t.x, t.y, 16, 0, Math.PI * 2);
+      g.stroke();
     }
 
     // tool previews

@@ -101,6 +101,12 @@ export function SimulationPanel() {
               <b>{st ? `${st.layer + 1} of ${plan.layers.length} (top z ${plan.layers[st.layer].zTop.toFixed(2)})` : '—'}</b>
               <div>Move</div>
               <b>{st ? `${st.move + 1} of ${plan.moves.length} · ${st.kind}` : '—'}</b>
+              <div>Next event</div>
+              <b data-testid="next-event">
+                {st && st.lift + 1 < plan.lifts.length
+                  ? `Frame reposition before lift ${st.lift + 2} in ${fmtTime(timing.t[plan.lifts[st.lift].lastMove] - st.t)}`
+                  : 'End of job'}
+              </b>
               <div>Wall / system</div>
               <b>{mv && mv.kind === 'print' ? `${mv.wallIds.map((id) => p.walls.find((w) => w.id === id)?.name).join(', ')} · ${mv.systemIds.map((id) => p.systems.find((x) => x.id === id)?.name).join(', ')}` : '—'}</b>
             </div>
@@ -122,8 +128,11 @@ export function SimulationPanel() {
               </thead>
               <tbody>
                 {plan.lifts.map((l, i) => (
-                  <tr key={i} className={st?.lift === i ? 'cur' : ''}>
-                    <td>{i + 1}{i > 0 ? ' ↥' : ''}</td>
+                  <tr key={i} className={st?.lift === i ? 'cur' : ''} data-testid={`lift-row-${i}`}>
+                    <td title={i > 0 ? `Manual frame reposition: raise the frame ${l.zBottom - plan.lifts[i - 1].zBottom} in before this lift` : 'Starts on the build platform'}>
+                      {i + 1}
+                      {i > 0 ? ` ↥ +${l.zBottom - plan.lifts[i - 1].zBottom}` : ''}
+                    </td>
                     <td>{l.firstLayer + 1}–{l.lastLayer + 1}</td>
                     <td>{l.zBottom}–{l.zTop}</td>
                     <td>{fmtTime(timing.perLift[i])}</td>

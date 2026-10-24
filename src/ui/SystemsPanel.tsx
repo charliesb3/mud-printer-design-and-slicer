@@ -4,6 +4,7 @@ import { Num, Sel, Text, Group, Chip } from './widgets';
 import { defaultSystem, newId, SYSTEM_LABEL } from '../model/defaults';
 import { systemSpec } from '../construct/systems';
 import { DisplayGroup } from './DesignPanel';
+import { focusFinding } from './actions';
 
 export function GenerateBar() {
   const s = useStore();
@@ -35,6 +36,7 @@ export function SystemsPanel() {
         <div className="hint">Editing architecture never runs final generation; results are marked stale until you regenerate.</div>
       </Group>
       <DisplayGroup />
+      <RoutingGroup />
       <Group title="Wall Systems" testid="systems-list">
         {p.systems.map((sys) => {
           const users = p.walls.filter((w) => w.systemId === sys.id);
@@ -102,7 +104,7 @@ export function SystemsPanel() {
           {lc.construction !== 'current' && <div className="hint warn">Results are from a previous state of the design (stale).</div>}
           {res.findings.length === 0 && <div className="ok-text" data-testid="final-ok">Every bead is supported within {p.material.maxOverhang} in.</div>}
           {res.findings.slice(0, 50).map((f, i) => (
-            <div key={i} className="row finding" onClick={() => s.set({ layer: f.layer })} data-testid="finding">
+            <div key={i} className="row finding" onClick={() => focusFinding(f.layer, f.x, f.y)} data-testid="finding">
               Layer {f.layer + 1} (z {f.z.toFixed(2)}): {f.message} at ({f.x.toFixed(1)}, {f.y.toFixed(1)})
             </div>
           ))}
@@ -116,5 +118,31 @@ export function SystemsPanel() {
         </Group>
       )}
     </div>
+  );
+}
+
+function RoutingGroup() {
+  const s = useStore();
+  const r = s.project.routing;
+  return (
+    <Group title="Routing constraints" open={false} testid="routing">
+      <div className="hint">Constraints on the route only — construction geometry is never edited by routing.</div>
+      <Sel label="Loop direction" value={r.direction} options={[['auto', 'Automatic'], ['ccw', 'Counter-clockwise'], ['cw', 'Clockwise']]} onChange={(v) => s.update((d) => void (d.routing.direction = v))} testid="route-direction" />
+      <label className="check">
+        <input
+          type="checkbox"
+          data-testid="route-fixed-start"
+          checked={!!r.start}
+          onChange={(e) => s.update((d) => void (d.routing.start = e.target.checked ? { x: 0, y: 0 } : null))}
+        />
+        Start every layer near a fixed point
+      </label>
+      {r.start && (
+        <div className="xy">
+          <Num label="X" value={r.start.x} onChange={(v) => s.update((d) => void (d.routing.start = { ...d.routing.start!, x: v }))} />
+          <Num label="Y" value={r.start.y} onChange={(v) => s.update((d) => void (d.routing.start = { ...d.routing.start!, y: v }))} />
+        </div>
+      )}
+    </Group>
   );
 }

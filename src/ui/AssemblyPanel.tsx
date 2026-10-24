@@ -8,6 +8,7 @@ import { totalHeight, layerCount, globalCurves } from '../arch/layer';
 import { preliminary } from '../engine/pipeline';
 import { stateName } from '../arch/states';
 import { liftRanges } from '../plan/plan';
+import { focusFinding } from './actions';
 
 export function AssemblyPanel() {
   const s = useStore();
@@ -116,7 +117,7 @@ export function AssemblyPanel() {
         <div className="hint">Fast architectural check of the envelope. Final, bead-level support comes from generated construction and is authoritative.</div>
         {pre.findings.length === 0 && <div className="ok-text" data-testid="prelim-ok">No envelope overhang beyond {p.material.maxOverhang} in.</div>}
         {pre.findings.slice(0, 30).map((f, i) => (
-          <div className="row finding" key={i} onClick={() => s.set({ layer: f.layer })}>
+          <div className="row finding" key={i} onClick={() => focusFinding(f.layer, f.at.x, f.at.y)}>
             Layer {f.layer + 1} (z {f.z.toFixed(2)}): envelope overhang {f.overhang.toFixed(2)} in at ({f.at.x.toFixed(1)}, {f.at.y.toFixed(1)})
           </div>
         ))}

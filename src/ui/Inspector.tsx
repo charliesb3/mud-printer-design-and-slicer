@@ -103,6 +103,7 @@ function WallInspector({ walls }: { walls: Wall[] }) {
           </div>
         )}
         <Sel label="Corners" value={w0.cornerStyle} options={[['miter', 'Mitered'], ['round', 'Rounded']]} onChange={(v) => all('cornerStyle', v)} testid="wall-corners" />
+        <Sel label="Free ends" value={w0.endShape ?? 'square'} options={[['square', 'Square'], ['round', 'Rounded']]} onChange={(v) => all('endShape', v)} testid="wall-ends" />
         <div className="btnrow">
           <button onClick={() => rotateSelection(-15)}>⟲ 15°</button>
           <button onClick={() => rotateSelection(15)}>⟳ 15°</button>

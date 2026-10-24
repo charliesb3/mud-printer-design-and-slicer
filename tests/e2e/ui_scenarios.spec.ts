@@ -85,7 +85,7 @@ test('A16/A17 lifecycle, simulation, speed-only re-timing, upstream staleness', 
   await page.evaluate(() => {
     const st = (window as any).__mud.useStore.getState();
     st.update((d: any) => {
-      const mk = (id: string, shape: any, over: any = {}) => ({ id, name: id, shape, kind: 'thick', thickness: 10, alignment: 'center', cornerStyle: 'miter', systemId: 'sys_hollow', origin: 'base', ...over });
+      const mk = (id: string, shape: any, over: any = {}) => ({ id, name: id, shape, kind: 'thick', thickness: 10, alignment: 'center', cornerStyle: 'miter', endShape: 'square', systemId: 'sys_hollow', origin: 'base', ...over });
       const L = (a: number, b: number, c: number, e: number) => ({ type: 'path', nodes: [{ x: a, y: b }, { x: c, y: e }], closed: false });
       d.walls.push(mk('w1', L(15, 15, 75, 15), { systemId: 'sys_interleaved' }));
       d.walls.push(mk('w2', L(75, 15, 75, 70), { systemId: 'sys_interleaved' }));
@@ -151,7 +151,7 @@ test('A20 Save/Open substantial project', async ({ page }) => {
   await page.evaluate(() => {
     const st = (window as any).__mud.useStore.getState();
     st.update((d: any) => {
-      const mk = (id: string, shape: any, over: any = {}) => ({ id, name: id, shape, kind: 'thick', thickness: 10, alignment: 'center', cornerStyle: 'miter', systemId: 'sys_hollow', origin: 'base', ...over });
+      const mk = (id: string, shape: any, over: any = {}) => ({ id, name: id, shape, kind: 'thick', thickness: 10, alignment: 'center', cornerStyle: 'miter', endShape: 'square', systemId: 'sys_hollow', origin: 'base', ...over });
       const L = (a: number, b: number, c: number, e: number) => ({ type: 'path', nodes: [{ x: a, y: b }, { x: c, y: e }], closed: false });
       d.name = 'A20 house';
       d.walls.push(mk('w1', L(10, 10, 80, 10), { systemId: 'sys_skin-web' }));
