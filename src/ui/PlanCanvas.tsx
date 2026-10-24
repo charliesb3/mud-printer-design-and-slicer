@@ -34,7 +34,9 @@ type Drag =
   | { kind: 'marquee'; a: Vec; b: Vec; add: boolean }
   | { kind: 'rect' | 'circle' | 'ellipse'; a: Vec; b: Vec }
   | { kind: 'trim'; wallId: string; s0: number; s1: number }
-  | { kind: 'pathHandle'; idx: number; start: Vec };
+  | { kind: 'pathHandle'; idx: number; start: Vec }
+  | { kind: 'opening'; id: string; hostId: string; s: number; moved: boolean }
+  | { kind: 'cut'; id: string; dx: number; dy: number; moved: boolean; orig: Project; x: number; y: number };
 
 export function PlanCanvas() {
   const ref = useRef<HTMLCanvasElement>(null);
@@ -495,6 +497,23 @@ export function PlanCanvas() {
       }
       g.setLineDash([]);
     }
+    if (d && d.kind === 'opening' && d.moved) {
+      const w = P.walls.find((x) => x.id === d.hostId);
+      const o = P.openings.find((x) => x.id === d.id);
+      if (w && o) {
+        const c = globalCurves.get(w);
+        const sp = subPoints(c, d.s - o.width / 2, d.s + o.width / 2);
+        g.strokeStyle = 'rgba(234,88,12,0.9)';
+        g.lineWidth = Math.max(4, w.thickness * v.scale * 0.5);
+        g.beginPath();
+        sp.pts.forEach((q2, i) => {
+          const t = toScreen(q2);
+          if (i === 0) g.moveTo(t.x, t.y);
+          else g.lineTo(t.x, t.y);
+        });
+        g.stroke();
+      }
+    }
     if (d && d.kind === 'marquee') {
       const a = toScreen(d.a);
       const b = toScreen(d.b);
@@ -571,17 +590,27 @@ export function PlanCanvas() {
     return snapPoint(displayProject(), s.activeState, q, { ...s.snaps, gridStep: s.gridStep, scale: 1 / viewRef.current.scale, anchor, exclude });
   };
 
+  const doSnapGrid = (q: Vec): Vec => {
+    const s = useStore.getState();
+    if (!s.snaps.grid) return q;
+    const g = s.gridStep;
+    return { x: Math.round(q.x / g) * g, y: Math.round(q.y / g) * g };
+  };
+
   const hitWall = (q: Vec): Wall | null => {
     const s = useStore.getState();
     const walls = wallsInState(s.project, s.activeState);
     const tol = 6 / viewRef.current.scale;
     let best: Wall | null = null;
     let bd = Infinity;
+    const trims = trimsInState(s.project, s.activeState);
     for (const w of walls) {
       const c = globalCurves.get(w);
       const pr = projectCurve(c, q);
       const half = w.kind === 'thin' ? 0.5 : w.thickness / 2;
       const lim = Math.max(tol, half);
+      // trimmed portions leave no interaction geometry
+      if (trims.some((t) => t.wallId === w.id && pr.s >= Math.min(t.s0, t.s1) && pr.s <= Math.max(t.s0, t.s1))) continue;
       if (pr.d <= lim && pr.d < bd) {
         bd = pr.d;
         best = w;
@@ -641,6 +670,15 @@ export function PlanCanvas() {
     const sy = e.clientY - r.top;
     const q = toWorld(sx, sy);
     const s = useStore.getState();
+    if (s.stage === 'assembly' && e.button === 0 && !spaceDown.current) {
+      const tol = 9 / viewRef.current.scale;
+      const c = s.project.topCuts.find((x) => dist({ x: x.x, y: x.y }, q) <= tol);
+      if (c) {
+        s.set({ sel: { ...EMPTY_SEL, cut: c.id } });
+        dragRef.current = { kind: 'cut', id: c.id, dx: c.x - q.x, dy: c.y - q.y, moved: false, orig: s.project, x: c.x, y: c.y };
+        return;
+      }
+    }
     if (e.button === 1 || e.button === 2 || spaceDown.current || s.stage !== 'design') {
       if (e.button === 2 && (s.tool === 'line' || s.tool === 'path') && drawPts.current.length) {
         finishPath(false);
@@ -666,6 +704,8 @@ export function PlanCanvas() {
         const op = hitOpening(q);
         if (op && !e.shiftKey) {
           s.select({ opening: op });
+          const o = s.project.openings.find((x) => x.id === op)!;
+          dragRef.current = { kind: 'opening', id: op, hostId: o.hostId, s: o.s, moved: false };
           return;
         }
         const w = hitWall(q);
@@ -798,6 +838,23 @@ export function PlanCanvas() {
         if (w) d.s1 = projectCurve(globalCurves.get(w), q).s;
         break;
       }
+      case 'opening': {
+        const w = s.project.walls.find((x) => x.id === d.hostId);
+        if (w) {
+          d.s = projectCurve(globalCurves.get(w), q).s;
+          d.moved = true;
+        }
+        break;
+      }
+      case 'cut': {
+        d.moved = true;
+        const sn = doSnapGrid({ x: q.x + d.dx, y: q.y + d.dy });
+        d.x = sn.x;
+        d.y = sn.y;
+        // live preview without history; committed once on release
+        useStore.setState((st) => ({ project: { ...d.orig, topCuts: d.orig.topCuts.map((c) => (c.id === d.id ? { ...c, x: sn.x, y: sn.y } : c)) } }));
+        break;
+      }
       case 'pathHandle': {
         const node = drawPts.current[d.idx];
         const h = sub(q, d.start);
@@ -825,6 +882,28 @@ export function PlanCanvas() {
         if (ov.size && (d.kind === 'handle' || d.moved)) {
           s.update((dr) => {
             for (const w of dr.walls) if (ov.has(w.id)) w.shape = ov.get(w.id)!;
+          });
+        }
+        break;
+      }
+      case 'opening': {
+        if (d.moved)
+          s.update((dr) => {
+            const o = dr.openings.find((x) => x.id === d.id);
+            if (o) o.s = d.s;
+          });
+        break;
+      }
+      case 'cut': {
+        if (d.moved) {
+          // restore the pre-drag state, then commit the move as one undoable edit
+          useStore.setState({ project: d.orig });
+          useStore.getState().update((dr) => {
+            const c = dr.topCuts.find((x) => x.id === d.id);
+            if (c) {
+              c.x = d.x;
+              c.y = d.y;
+            }
           });
         }
         break;

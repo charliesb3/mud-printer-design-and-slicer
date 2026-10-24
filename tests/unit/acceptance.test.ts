@@ -446,3 +446,27 @@ describe('Openings merge seamlessly (chain-aligned lattice)', () => {
     });
   }
 });
+
+describe('Variations are alternate valid solutions, not parameter changes', () => {
+  for (const sys of ['interleaved', 'linked', 'chained', 'skin-web'] as const) {
+    it(`${sys}: Try Again changes the solution, keeps parameters, stays valid`, () => {
+      const mk = (variation: number) => {
+        const p = project();
+        short(p, 2);
+        const s = p.systems.find((x) => x.type === sys)!;
+        s.variation = variation;
+        addWall(p, line(10, 60, 110, 60), { systemId: `sys_${sys}` });
+        return { p, g: generate(p) };
+      };
+      const a = mk(0);
+      const b = mk(1);
+      const key = (L: any) => L.beads.flatMap((x: any) => x.pts).map((q: any) => `${q.x.toFixed(3)},${q.y.toFixed(3)}`).join(';');
+      expect(key(a.g.layers[0])).not.toEqual(key(b.g.layers[0]));
+      const sa = a.p.systems.find((x) => x.type === sys)!;
+      const sb = b.p.systems.find((x) => x.type === sys)!;
+      expect({ ...sa, variation: 0 }).toEqual({ ...sb, variation: 0 });
+      expect(b.g.findings.length).toBe(0);
+      expect(worstEscape(b.p, b.g.layers).d).toBeLessThan(0.1);
+    });
+  }
+});

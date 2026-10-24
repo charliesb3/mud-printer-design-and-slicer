@@ -105,3 +105,42 @@ test('A5 shapes, curves, handles and openings on curved hosts', async ({ page })
   await waitGenerated(page);
   await page.screenshot({ path: 'artifacts/e2e/a05-systems.png' });
 });
+
+test('trims leave no interaction geometry; openings drag along their host; cuts drag in Assembly', async ({ page }) => {
+  await page.goto('/');
+  const { lineTool } = await import('./helpers');
+  await lineTool(page, [[10, 50], [110, 50]]);
+  await page.getByTestId('tool-trim').click();
+  await dragWorld(page, [40, 50], [60, 50]);
+  await page.getByTestId('tool-select').click();
+  await page.evaluate(() => (window as any).__mud.useStore.getState().select({}));
+  await clickWorld(page, 50, 50);
+  expect((await state(page)).sel.walls.length).toBe(0); // trimmed span is not clickable
+  await clickWorld(page, 20, 50);
+  expect((await state(page)).sel.walls.length).toBe(1);
+  // the Opening tool ignores the trimmed span
+  await page.getByTestId('tool-opening').click();
+  await clickWorld(page, 50, 50);
+  expect((await state(page)).project.openings.length).toBe(0);
+  await clickWorld(page, 85, 50);
+  expect((await state(page)).project.openings.length).toBe(1);
+  // drag the opening along its host
+  await page.getByTestId('tool-select').click();
+  await dragWorld(page, [85, 50], [95, 51]);
+  let s = await state(page);
+  expect(s.project.openings[0].s).toBeCloseTo(85, 0);
+  await page.getByTestId('undo').click();
+  s = await state(page);
+  expect(s.project.openings[0].s).toBeCloseTo(75, 0);
+  // a top cut marker drags in the Assembly top view (one undoable edit)
+  await page.getByTestId('stage-assembly').click();
+  await page.getByTestId('add-cut-linear').click();
+  s = await state(page);
+  const c0 = s.project.topCuts[0];
+  await dragWorld(page, [c0.x, c0.y], [c0.x + 10, c0.y + 5]);
+  s = await state(page);
+  expect(s.project.topCuts[0].x).toBeCloseTo(c0.x + 10, 0);
+  await page.getByTestId('undo').click();
+  s = await state(page);
+  expect(s.project.topCuts[0].x).toBeCloseTo(c0.x, 6);
+});
