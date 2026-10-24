@@ -554,7 +554,7 @@ export function generateChain(ctx: GenCtx, ch: Chain): ChainOutput {
       natCache = { loop: true, list: naturalLoop(L, spec.pitch, sys.variation, parity) };
       return natCache;
     }
-    const spans: Run[] = [];
+    const spans: (Run & { odd?: boolean })[] = [];
     if (C.closed) {
       const base = corners[0].s;
       for (let i = 0; i < corners.length; i++) {
@@ -565,12 +565,14 @@ export function generateChain(ctx: GenCtx, ch: Chain): ChainOutput {
       }
     } else {
       const ez = capDepth(sys.endStyle) + b / 2;
+      // spans ending at a chain end get an odd count (Linked: both decorative ends alike)
+      const odd = spec.type === 'linked';
       let a = ez;
-      for (const c of corners) {
-        spans.push({ a, b: c.s - zc(c.angle) });
+      corners.forEach((c, i) => {
+        spans.push({ a, b: c.s - zc(c.angle), odd: odd && i === 0 });
         a = c.s + zc(c.angle);
-      }
-      spans.push({ a, b: L - ez });
+      });
+      spans.push({ a, b: L - ez, odd });
     }
     natCache = { loop: false, list: naturalSpans(spans, spec.pitch, sys.variation, spec.type === 'linked') };
     return natCache;

@@ -328,16 +328,16 @@ export function naturalLoop(L: number, pitch: number, variation: number, parity:
 }
 
 /** Natural lattice over ordered spans (symmetric per span, phase chained across spans). */
-export function naturalSpans(spans: Run[], pitch: number, variation: number, odd = false): { s: number; j: number }[] {
+export function naturalSpans(spans: (Run & { odd?: boolean })[], pitch: number, variation: number, sameParity = false): { s: number; j: number }[] {
   const out: { s: number; j: number }[] = [];
   let id = 0;
   for (const sp of spans) {
     if (sp.b < sp.a) continue;
     const prev = out[out.length - 1];
     const j0 = prev ? prev.j + Math.max(1, Math.round((sp.a - prev.s) / pitch)) : 0;
-    // keep the phase parity of j0 so an odd span starts in the same configuration as its neighbours
-    const jj = odd && (j0 - (prev ? prev.j : 0)) % 2 === 0 && prev ? j0 + 1 : j0;
-    for (const a of layoutRun(sp, pitch, variation, () => id++, odd ? (prev ? jj : 0) : j0, odd)) out.push({ s: a.s, j: a.j });
+    // same parity: every span starts in the same configuration (coherent equivalent corners)
+    const js = sameParity && prev && (j0 - out[0].j) % 2 !== 0 ? j0 + 1 : j0;
+    for (const a of layoutRun(sp, pitch, variation, () => id++, js, !!sp.odd || sameParity)) out.push({ s: a.s, j: a.j });
   }
   return out;
 }
