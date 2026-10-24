@@ -89,11 +89,12 @@ export function generate(p: Project, onProgress?: (done: number, total: number) 
   const notes = new Set<string>();
   let state: LayerGenState | null = null;
   let prevBeads: Bead[] | null = null;
+  const dynamicEnds = dynamicWallEnds(p, N, topo, curves);
   let seam: Vec = p.routing.start ?? { x: 0, y: 0 };
   const progressive = new Map<string, [number, number]>();
   for (let i = 0; i < N; i++) {
     const arch = evaluateLayer(p, i, topo, curves);
-    const g = generateLayer(p, arch, state);
+    const g = generateLayer(p, arch, state, dynamicEnds);
     state = g.state;
     g.notes.forEach((n) => notes.add(n));
     const f = finalSupport(prevBeads, g.beads, i, arch.z, p.material, headerZones(p, arch));
@@ -134,6 +135,32 @@ export function generate(p: Project, onProgress?: (done: number, total: number) 
     notes.add(`${name}: newly appearing end caps close progressively (stubs grow ≤ Maximum Overhang per layer) — open between layers ${a + 1}–${b + 1}.`);
   }
   return { hash: constructionHash(p), layers, findings, notes: [...notes], ms: Date.now() - t0 };
+}
+
+/**
+ * Architectural look-ahead: wall ends that at some layer are cut, trimmed,
+ * opened into or absent. Their construction ends are square from the start, so
+ * no decorative cap ever has to transform into a moving end mid-height.
+ */
+export function dynamicWallEnds(p: Project, N: number, topo = newTopologyCache(), curves = new CurveCache()): Set<string> {
+  const out = new Set<string>();
+  const seen = new Map<string, number>();
+  for (let i = 0; i < N; i++) {
+    const arch = evaluateLayer(p, i, topo, curves);
+    for (const wl of arch.walls.values()) {
+      if (wl.world.closed) continue;
+      const L = wl.world.length;
+      const start = wl.intervals.find((iv) => iv.s0 <= 1e-6);
+      const end = wl.intervals.find((iv) => iv.s1 >= L - 1e-6);
+      const a = start?.b0?.kind ?? 'gone';
+      const b = end?.b1?.kind ?? 'gone';
+      for (const [k, kind] of [[`${wl.wall.id}|a`, a], [`${wl.wall.id}|b`, b]] as const) {
+        if (kind !== 'free' && kind !== 'junction') out.add(k);
+        seen.set(k, (seen.get(k) ?? 0) + 1);
+      }
+    }
+  }
+  return out;
 }
 
 export interface PrelimResult {

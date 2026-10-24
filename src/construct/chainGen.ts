@@ -34,6 +34,8 @@ export interface GenCtx {
   motifs: Map<string, MotifState>;
   /** free ends move relative to the construction through Z (Preserve Physical with changing scale) */
   movingEnds: boolean;
+  /** wall ends (`wallId|a` / `wallId|b`) that are cut, trimmed, opened into or absent at some layer */
+  dynamicEnds: Set<string>;
 }
 
 export interface ChainOutput {
@@ -418,8 +420,8 @@ export function generateChain(ctx: GenCtx, ch: Chain): ChainOutput {
         return x;
       };
       const mine = prev.map((a) => ({ ...a, s: span(a.s) })).filter((a) => a.s >= iv.s0 - 1e-6 && a.s <= iv.s1 + 1e-6);
-      if (C.closed) {
-        // ancestry from a closed loop wraps its phase index at the loop seam; adjacent repeats
+      if (C.closed && naturalLattice().loop) {
+        // ancestry from a closed ring wraps its phase index at the loop seam; adjacent repeats
         // across that seam are renumbered by the loop period (a symmetry of the strand set)
         mine.sort((x, y) => x.s - y.s);
         let off = 0;
@@ -959,7 +961,9 @@ export function generateChain(ctx: GenCtx, ch: Chain): ChainOutput {
     // an end that appears above existing construction (e.g. a junction lost) is square
     const w = chainToWall(ch, g.start ? g.s + 1e-6 : g.s - 1e-6);
     const part = ch.parts.find((q) => q.wallId === w.wallId)!;
-    const key = `${w.wallId}|${g.start !== part.reversed ? 'a' : 'b'}|${g.b.kind}|${g.b.id ?? ''}`;
+    const endKey = `${w.wallId}|${g.start !== part.reversed ? 'a' : 'b'}`;
+    if (ctx.dynamicEnds.has(endKey)) return true;
+    const key = `${endKey}|${g.b.kind}|${g.b.id ?? ''}`;
     const hit = squareCache.get(key);
     if (hit !== undefined) return hit;
     const prev = ctx.prevMotifs.get(key);

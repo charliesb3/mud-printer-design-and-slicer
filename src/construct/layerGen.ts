@@ -21,7 +21,7 @@ export interface LayerGenResult extends LayerConstruction {
   state: LayerGenState;
 }
 
-export function generateLayer(p: Project, arch: LayerArch, prev: LayerGenState | null): LayerGenResult {
+export function generateLayer(p: Project, arch: LayerArch, prev: LayerGenState | null, dynamicEnds: Set<string> = new Set()): LayerGenResult {
   const ids = prev ? prev.ids : { bead: 1, cell: 1 };
   const ctx: GenCtx = {
     p,
@@ -33,6 +33,7 @@ export function generateLayer(p: Project, arch: LayerArch, prev: LayerGenState |
     prevMotifs: prev ? prev.motifs : new Map(),
     motifs: new Map(),
     movingEnds: p.assembly.scaleMode === 'preserve-physical' && p.assembly.sections.some((x) => Math.abs(x.end.scale - 1) > 1e-9),
+    dynamicEnds,
   };
   let beads: Bead[] = [];
   const terminals: Terminal[] = [];

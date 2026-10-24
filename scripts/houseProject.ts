@@ -24,7 +24,7 @@ export function house(transitions = false): Project {
   add(L(20, 85, 45, 100), { systemId: 'sys_linked', name: 'Screen', thickness: 8 });
   // openings
   p.openings.push(makeOpening(s.id, 30, { shape: 'diamond', width: 14, sill: 4, height: 24 }));
-  p.openings.push(makeOpening(e.id, 60, { shape: 'lens', width: 12, sill: 6, height: 26 }));
+  p.openings.push(makeOpening(e.id, 60, { shape: 'lens', width: 8, sill: 4, height: 28 }));
   p.openings.push(makeOpening(w.id, 50, { shape: 'rect', width: 24, sill: 0, height: 30, header: true }));
   p.openings.push(makeOpening(i1.id, 30, { shape: 'arch', width: 10, sill: 0, height: 26, header: true }));
   // variant above 24 in: open loft. With `transitions`, a junctioned wall is removed and the
@@ -37,7 +37,7 @@ export function house(transitions = false): Project {
     { id: 's2', name: 'Loft', height: 16, stateId: v.id, end: { dx: 0, dy: 0, rot: 0, scale: 1 } },
   ];
   if (transitions) p.topCuts.push(makeTopCut('curved', [e.id, w.id], { x: 60, y: 60, angle: 90, z0: 40, radius: 120 }));
-  else p.topCuts.push(makeTopCut('linear', [p.walls.find((x) => x.name === 'Curve')!.id], { x: 70, y: 112, angle: 0, z0: 30, slope: 0.25 }));
+  else p.topCuts.push(makeTopCut('linear', [screen.id], { x: 20, y: 0, angle: 0, z0: 14, slope: 2.5 }));
   p.material.maxOverhang = 0.4;
   return p;
 }
