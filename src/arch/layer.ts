@@ -380,10 +380,18 @@ interface Arm {
   ang: number;
 }
 
-export function evaluateLayer(p: Project, index: number, topo?: TopologyCache, curves = globalCurves): LayerArch {
+export interface LayerOverride {
+  /** evaluate this layout state (Designer view) */
+  stateId: string;
+  /** ignore Assembly transforms */
+  identity: boolean;
+}
+
+export function evaluateLayer(p: Project, index: number, topo?: TopologyCache, curves = globalCurves, override?: LayerOverride): LayerArch {
   const lh = p.assembly.layerHeight;
   const z = layerMid(p, index);
-  const section = sectionAt(p, z);
+  const sec0 = sectionAt(p, z);
+  const section = override ? { index: sec0.index, stateId: override.stateId, xf: override.identity ? ID : sec0.xf } : sec0;
   const xf = section.xf;
   const k = xf.scale;
   const f = applyXf(p, xf);

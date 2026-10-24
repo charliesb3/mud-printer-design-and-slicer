@@ -1,0 +1,152 @@
+{
+  "format": "mud-designer-project",
+  "version": 1,
+  "name": "A1 wall",
+  "units": "in",
+  "machine": {
+    "envelopeX": 120,
+    "envelopeY": 120,
+    "grid": 12,
+    "liftZ": 18,
+    "printSpeed": 600,
+    "travelSpeed": 1200
+  },
+  "material": {
+    "beadWidth": 1,
+    "contactOverlap": 0.15,
+    "parallelOverlap": 0.2,
+    "maxOverhang": 0.35
+  },
+  "walls": [
+    {
+      "id": "w_mvmwcqi72p6sy7n",
+      "name": "Wall 1",
+      "shape": {
+        "type": "path",
+        "nodes": [
+          {
+            "x": 30,
+            "y": 60
+          },
+          {
+            "x": 90,
+            "y": 60
+          }
+        ],
+        "closed": false
+      },
+      "kind": "thick",
+      "thickness": 10,
+      "alignment": "center",
+      "cornerStyle": "miter",
+      "systemId": "sys_hollow",
+      "origin": "base"
+    }
+  ],
+  "variants": [],
+  "openings": [],
+  "trims": [],
+  "junctions": {},
+  "connectedCrossings": [],
+  "systems": [
+    {
+      "id": "sys_hollow",
+      "name": "Hollow",
+      "type": "hollow",
+      "webAngle": 45,
+      "pathCount": 2,
+      "wavelength": 0,
+      "endStyle": "rounded",
+      "variation": 0
+    },
+    {
+      "id": "sys_skin-web",
+      "name": "Skin + Web",
+      "type": "skin-web",
+      "webAngle": 45,
+      "pathCount": 2,
+      "wavelength": 0,
+      "endStyle": "rounded",
+      "variation": 0
+    },
+    {
+      "id": "sys_parallel",
+      "name": "Parallel Walls",
+      "type": "parallel",
+      "webAngle": 45,
+      "pathCount": 3,
+      "wavelength": 0,
+      "endStyle": "rounded",
+      "variation": 0
+    },
+    {
+      "id": "sys_interleaved",
+      "name": "Interleaved Waves",
+      "type": "interleaved",
+      "webAngle": 45,
+      "pathCount": 2,
+      "wavelength": 0,
+      "endStyle": "looped",
+      "variation": 0
+    },
+    {
+      "id": "sys_linked",
+      "name": "Linked Waves",
+      "type": "linked",
+      "webAngle": 45,
+      "pathCount": 2,
+      "wavelength": 0,
+      "endStyle": "looped",
+      "variation": 0
+    },
+    {
+      "id": "sys_chained",
+      "name": "Chained Loop",
+      "type": "chained",
+      "webAngle": 45,
+      "pathCount": 2,
+      "wavelength": 0,
+      "endStyle": "rounded",
+      "variation": 0
+    },
+    {
+      "id": "sys_thin",
+      "name": "THIN",
+      "type": "thin",
+      "webAngle": 45,
+      "pathCount": 2,
+      "wavelength": 0,
+      "endStyle": "rounded",
+      "variation": 0
+    }
+  ],
+  "defaultSystemId": "sys_hollow",
+  "assembly": {
+    "layerHeight": 0.5,
+    "scaleMode": "scale-construction",
+    "center": {
+      "x": 60,
+      "y": 60
+    },
+    "sections": [
+      {
+        "id": "sec_mvmwcqfg1zmae34",
+        "name": "Section 1",
+        "height": 24,
+        "stateId": "base",
+        "end": {
+          "dx": 0,
+          "dy": 0,
+          "rot": 0,
+          "scale": 1
+        }
+      }
+    ]
+  },
+  "topCuts": [],
+  "routing": {
+    "start": null,
+    "direction": "auto"
+  },
+  "savedAt": "2026-10-24T21:14:22.154Z"
+}
