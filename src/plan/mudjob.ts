@@ -71,8 +71,9 @@ export function exportMudJob(p: Project, plan: PrintPlan, timing: Timing, findin
   let minY = Infinity;
   let maxX = -Infinity;
   let maxY = -Infinity;
+  // bounds of the commanded motion targets (what the G-code visits), not the assumed start position
   for (const m of plan.moves)
-    for (const q of m.pts) {
+    for (const q of m.kind === 'travel' ? [m.pts[m.pts.length - 1]] : m.pts) {
       if (q.x < minX) minX = q.x;
       if (q.y < minY) minY = q.y;
       if (q.x > maxX) maxX = q.x;

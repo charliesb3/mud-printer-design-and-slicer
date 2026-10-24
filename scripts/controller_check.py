@@ -25,7 +25,7 @@ for f in sys.argv[2:]:
             "adjustable": job.layout.adjustable, "print_in": prog["print_in"], "path_in": prog["path_in"],
             "total_s": prog["total_s"], "unknown_lines": prog["unknown_lines"],
             "preflight_fits": pf["fits"], "checks": [(c["id"], c["status"]) for c in pf["checks"]],
-            "unresolved": job.unresolved,
+            "unresolved": job.unresolved, "notes": pf["notes"],
         }))
     except (JobFormatError, ValueError) as e:
         ok = False

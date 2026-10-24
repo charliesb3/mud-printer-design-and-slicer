@@ -58,8 +58,12 @@ acceptance runs use it as the contract oracle.
 - Every layer starts with `G20`/`G90` and a travel line with `F` to its first
   print point (a controller re-entry point), marked in `layer_marks`.
 - Z/layer/lift information is metadata only; no Z motion and no pump commands.
-- Unprintable plans (final support findings, unsolved topology) export as
-  `executable: false` with `unresolved` entries and no G-code. The controller
-  displays these but never runs them.
+- `xy_bounds` are the bounds of the commanded motion targets (exactly what the
+  G-code visits), so the controller's outline and its own reading agree.
+- Unprintable plans (final support findings, unsolved junction splices,
+  architectural validity problems such as a wall curved tighter than its
+  half-width or a junction shallower than 25°) export as `executable: false`
+  with `unresolved` entries and no G-code. The controller displays these but
+  never runs them.
 - Everything is serialized from the single authoritative `PrintPlan`, which is
   also what Simulation plays.

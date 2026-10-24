@@ -43,6 +43,8 @@ describe('realistic house (A17/A18/A19/A20)', () => {
     expect(out.adjustable).toBe(true);
     expect(Math.abs(out.print_in - plan.totals.print)).toBeLessThan(1);
     expect(Math.abs(out.total_s - timing.total)).toBeLessThan(2);
+    // declared bounds agree with the controller's own reading of the G-code
+    expect(out.notes ?? []).toEqual([]);
   });
   it('save/open round-trips authoring intent and regenerates identically', () => {
     const q = parseProject(serializeProject(p));

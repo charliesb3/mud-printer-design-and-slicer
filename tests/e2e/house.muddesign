@@ -19,7 +19,7 @@
   },
   "walls": [
     {
-      "id": "w_mvmyh61c2q7tdd1",
+      "id": "w_mvmzkkb52isa2km",
       "name": "South",
       "shape": {
         "type": "path",
@@ -39,11 +39,12 @@
       "thickness": 10,
       "alignment": "center",
       "cornerStyle": "miter",
+      "endShape": "square",
       "systemId": "sys_interleaved",
       "origin": "base"
     },
     {
-      "id": "w_mvmyh61c3x6cmp8",
+      "id": "w_mvmzkkb53z7rub4",
       "name": "East",
       "shape": {
         "type": "path",
@@ -63,11 +64,12 @@
       "thickness": 10,
       "alignment": "center",
       "cornerStyle": "miter",
+      "endShape": "square",
       "systemId": "sys_interleaved",
       "origin": "base"
     },
     {
-      "id": "w_mvmyh61c4a5move",
+      "id": "w_mvmzkkb54mojlqn",
       "name": "North",
       "shape": {
         "type": "path",
@@ -87,11 +89,12 @@
       "thickness": 10,
       "alignment": "center",
       "cornerStyle": "miter",
+      "endShape": "square",
       "systemId": "sys_interleaved",
       "origin": "base"
     },
     {
-      "id": "w_mvmyh61c5d7b4rr",
+      "id": "w_mvmzkkb55j1fnow",
       "name": "West",
       "shape": {
         "type": "path",
@@ -111,11 +114,12 @@
       "thickness": 10,
       "alignment": "center",
       "cornerStyle": "miter",
+      "endShape": "square",
       "systemId": "sys_interleaved",
       "origin": "base"
     },
     {
-      "id": "w_mvmyh61c6o5hkwk",
+      "id": "w_mvmzkkb562bdape",
       "name": "Spine",
       "shape": {
         "type": "path",
@@ -135,11 +139,12 @@
       "thickness": 8,
       "alignment": "center",
       "cornerStyle": "miter",
+      "endShape": "square",
       "systemId": "sys_skin-web",
       "origin": "base"
     },
     {
-      "id": "w_mvmyh61c75rjpco",
+      "id": "w_mvmzkkb5783185d",
       "name": "Cross",
       "shape": {
         "type": "path",
@@ -159,11 +164,12 @@
       "thickness": 8,
       "alignment": "center",
       "cornerStyle": "miter",
+      "endShape": "square",
       "systemId": "sys_hollow",
       "origin": "base"
     },
     {
-      "id": "w_mvmyh61c87uzds9",
+      "id": "w_mvmzkkb583nib2g",
       "name": "Partition",
       "shape": {
         "type": "path",
@@ -183,11 +189,12 @@
       "thickness": 10,
       "alignment": "center",
       "cornerStyle": "miter",
+      "endShape": "square",
       "systemId": "sys_thin",
       "origin": "base"
     },
     {
-      "id": "w_mvmyh61c9oh6d6g",
+      "id": "w_mvmzkkb5971anv4",
       "name": "Curve",
       "shape": {
         "type": "path",
@@ -215,11 +222,12 @@
       "thickness": 10,
       "alignment": "center",
       "cornerStyle": "miter",
+      "endShape": "square",
       "systemId": "sys_chained",
       "origin": "base"
     },
     {
-      "id": "w_mvmyh61cafhskqi",
+      "id": "w_mvmzkkb5a38g7gs",
       "name": "Screen",
       "shape": {
         "type": "path",
@@ -239,23 +247,24 @@
       "thickness": 8,
       "alignment": "center",
       "cornerStyle": "miter",
+      "endShape": "square",
       "systemId": "sys_linked",
       "origin": "base"
     }
   ],
   "variants": [
     {
-      "id": "var_mvmyh61cf2clmoa",
+      "id": "var_mvmzkkb5fegj38b",
       "name": "Loft",
       "removed": [
-        "w_mvmyh61c75rjpco"
+        "w_mvmzkkb5a38g7gs"
       ]
     }
   ],
   "openings": [
     {
-      "id": "op_mvmyh61cbjoc723",
-      "hostId": "w_mvmyh61c2q7tdd1",
+      "id": "op_mvmzkkb5bvi34vq",
+      "hostId": "w_mvmzkkb52isa2km",
       "s": 30,
       "width": 14,
       "sill": 4,
@@ -266,8 +275,8 @@
       "stateId": null
     },
     {
-      "id": "op_mvmyh61ccwzwheh",
-      "hostId": "w_mvmyh61c3x6cmp8",
+      "id": "op_mvmzkkb5ctcrvci",
+      "hostId": "w_mvmzkkb53z7rub4",
       "s": 60,
       "width": 8,
       "sill": 4,
@@ -278,8 +287,8 @@
       "stateId": null
     },
     {
-      "id": "op_mvmyh61cdiqxk58",
-      "hostId": "w_mvmyh61c5d7b4rr",
+      "id": "op_mvmzkkb5depec3s",
+      "hostId": "w_mvmzkkb55j1fnow",
       "s": 50,
       "width": 24,
       "sill": 0,
@@ -290,8 +299,8 @@
       "stateId": null
     },
     {
-      "id": "op_mvmyh61celuy3oz",
-      "hostId": "w_mvmyh61c6o5hkwk",
+      "id": "op_mvmzkkb5es1hwws",
+      "hostId": "w_mvmzkkb562bdape",
       "s": 30,
       "width": 10,
       "sill": 0,
@@ -402,7 +411,7 @@
         "id": "s2",
         "name": "Loft",
         "height": 16,
-        "stateId": "var_mvmyh61cf2clmoa",
+        "stateId": "var_mvmzkkb5fegj38b",
         "end": {
           "dx": 0,
           "dy": 0,
@@ -414,26 +423,25 @@
   },
   "topCuts": [
     {
-      "id": "cut_mvmyh61cgtxq30j",
-      "name": "Curved cut",
-      "kind": "curved",
+      "id": "cut_mvmzkkb5gjeif2d",
+      "name": "Linear cut",
+      "kind": "linear",
       "wallIds": [
-        "w_mvmyh61c3x6cmp8",
-        "w_mvmyh61c5d7b4rr"
+        "w_mvmzkkb5a38g7gs"
       ],
-      "x": 60,
-      "y": 60,
-      "angle": 90,
-      "z0": 40,
-      "slope": 0.2,
+      "x": 20,
+      "y": 0,
+      "angle": 0,
+      "z0": 14,
+      "slope": 2.5,
       "stepLength": 12,
       "stepHeight": 3,
-      "radius": 120
+      "radius": 30
     }
   ],
   "routing": {
     "start": null,
     "direction": "auto"
   },
-  "savedAt": "2026-10-24T22:13:46.320Z"
+  "savedAt": "2026-10-24T22:44:24.401Z"
 }
