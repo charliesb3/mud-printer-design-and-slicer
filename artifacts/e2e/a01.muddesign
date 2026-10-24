@@ -19,7 +19,7 @@
   },
   "walls": [
     {
-      "id": "w_mvmwcqi72p6sy7n",
+      "id": "w_mvmwva7a2oj56rw",
       "name": "Wall 1",
       "shape": {
         "type": "path",
@@ -130,7 +130,7 @@
     },
     "sections": [
       {
-        "id": "sec_mvmwcqfg1zmae34",
+        "id": "sec_mvmwva491y85tcs",
         "name": "Section 1",
         "height": 24,
         "stateId": "base",
@@ -148,5 +148,5 @@
     "start": null,
     "direction": "auto"
   },
-  "savedAt": "2026-10-24T21:14:22.154Z"
+  "savedAt": "2026-10-24T21:28:47.357Z"
 }

@@ -52,6 +52,7 @@ export interface OpeningCheck {
  * as a step from each side.
  */
 export function checkOpening(o: Opening, layerHeight: number, mat: Material, k = 1): OpeningCheck {
+  // k: jamb-step factor (curved hosts: outer face / centreline)
   const top = o.sill + o.height;
   let maxStep = 0;
   let atZ = o.sill;
@@ -82,9 +83,11 @@ export function checkOpening(o: Opening, layerHeight: number, mat: Material, k =
     if (o.shape === 'rect') hint = `Flat top spans ${(o.width * k).toFixed(1)} in — add a header or use a Diamond/Lens/Arch shape.`;
     else if (o.shape === 'arch')
       hint = `Arch crown closes ${maxStep.toFixed(2)} in per side in one layer (limit ${mat.maxOverhang} in) — use a Lens/Diamond, a narrower opening, or a header.`;
+    if (k > 1.001) hint += ` (includes ×${k.toFixed(2)} for the curved host's outer face)`;
     else
       hint = `Jambs step ${maxStep.toFixed(2)} in per layer near z=${atZ.toFixed(1)} (limit ${mat.maxOverhang} in) — make it taller, narrower, or add a header.`;
-  } else hint = `Self-supporting: max step ${maxStep.toFixed(2)} in ≤ ${mat.maxOverhang} in.`;
+    if (k > 1.001) hint += ` Includes ×${k.toFixed(2)} for the curved host's outer face.`;
+  } else hint = `Self-supporting: max step ${maxStep.toFixed(2)} in ≤ ${mat.maxOverhang} in${k > 1.001 ? ` (outer face of the curved host)` : ''}.`;
   return { valid, maxStep, atZ, needsHeader: !valid && o.shape === 'rect', hint };
 }
 

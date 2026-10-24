@@ -2,7 +2,7 @@ import type { Project } from '../model/types';
 import type { LayerArch, Chain } from '../arch/layer';
 import { Vec, dist, closestOnSegment, segIntersect, sub, norm } from '../geom/vec';
 import type { Bead, Cell, Terminal, LayerConstruction } from './types';
-import { generateChain, GenCtx } from './chainGen';
+import { generateChain, GenCtx, MotifState } from './chainGen';
 import { connector } from './motifs';
 import { crossingKey } from '../arch/topology';
 
@@ -10,9 +10,12 @@ export interface LayerGenState {
   cells: Cell[];
   k: number;
   ids: { bead: number; cell: number };
+  motifs: Map<string, MotifState>;
 }
 
 export interface LayerGenResult extends LayerConstruction {
+  /** walls whose end caps are still closing progressively at this layer */
+  progressive: string[];
   anchors: Map<string, { s: number; j: number; id: number; born: boolean }[]>;
   state: LayerGenState;
 }
@@ -26,6 +29,8 @@ export function generateLayer(p: Project, arch: LayerArch, prev: LayerGenState |
     prevCells: prev ? prev.cells : [],
     prevK: prev ? prev.k : arch.section.xf.scale,
     notes: [],
+    prevMotifs: prev ? prev.motifs : new Map(),
+    motifs: new Map(),
   };
   let beads: Bead[] = [];
   const terminals: Terminal[] = [];
@@ -131,10 +136,11 @@ export function generateLayer(p: Project, arch: LayerArch, prev: LayerGenState |
     beads,
     connectedPairs,
     cells,
-    notes: ctx.notes.filter((n) => n !== 'short-piece'),
+    notes: ctx.notes.filter((n) => n !== 'short-piece' && !n.startsWith('progressive:')),
+    progressive: ctx.notes.filter((n) => n.startsWith('progressive:')).map((n) => n.slice(12)),
     unsolved,
     anchors,
-    state: { cells, k: arch.section.xf.scale, ids },
+    state: { cells, k: arch.section.xf.scale, ids, motifs: ctx.motifs },
   };
 }
 

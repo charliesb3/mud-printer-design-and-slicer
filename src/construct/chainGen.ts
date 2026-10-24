@@ -8,8 +8,16 @@ import type { Bead, Terminal, Cell, BeadRole } from './types';
 import { systemSpec, SystemSpec } from './systems';
 import { mapST, tangentAt, cubic } from './mapping';
 import { updateLattice, Anchor, Run } from './lattice';
-import { capPair, ear, connector, Term, TipFrame } from './motifs';
+import { capPairUV, earUV, connector, Term } from './motifs';
 import { defaultSystem } from '../model/defaults';
+
+export interface MotifState {
+  sRef: number;
+  age: number;
+  rho: number;
+  /** progressive-closure stub length (Infinity once closed / on the ground) */
+  stub: number;
+}
 
 export interface GenCtx {
   p: Project;
@@ -18,6 +26,8 @@ export interface GenCtx {
   prevCells: Cell[];
   prevK: number;
   notes: string[];
+  prevMotifs: Map<string, MotifState>;
+  motifs: Map<string, MotifState>;
 }
 
 export interface ChainOutput {
@@ -83,13 +93,6 @@ export function generateChain(ctx: GenCtx, ch: Chain): ChainOutput {
     };
   };
 
-  const tipFrame = (g: BoundGeom, inset: number): TipFrame => {
-    const sTip = g.start ? g.inner + inset : g.inner - inset;
-    const f = frameAt(C, Math.max(0, Math.min(C.length, sTip)));
-    const tip = mapST(C, sTip, 0);
-    return { tip, out: g.out, n: f.n, tc: 0 };
-  };
-
   const edgePoint = (g: BoundGeom, t: number): Vec => {
     // point on the end edge at lateral coordinate t (edge spans pR..pL = territory faces)
     const tR = ch.center - ch.width / 2;
@@ -117,6 +120,63 @@ export function generateChain(ctx: GenCtx, ch: Chain): ChainOutput {
   // -------------------------------------------------------------------------
   // Lane systems (Hollow, Parallel, THIN, Skin+Web skins)
 
+  /**
+   * Cap motif state of a bound, persisted through Z per wall end:
+   * - a cap that newly appears above existing construction closes
+   *   progressively (two stubs growing ≤ Maximum Overhang per layer);
+   * - the fillet (0 = flat, 1 = semicircle) moves toward its target at a
+   *   support-safe rate and is limited by the gap to a facing jamb, so caps
+   *   flatten before territories merge.
+   */
+  function capMotif(iv: Interval, g: BoundGeom, rOuter: number, roundTarget: boolean): { stub: number; rho: number } {
+    const ovh = mat.maxOverhang;
+    const w = chainToWall(ch, g.start ? g.s + 1e-6 : g.s - 1e-6);
+    const part = ch.parts.find((q) => q.wallId === w.wallId)!;
+    const wallEnd = g.start !== part.reversed ? 'a' : 'b';
+    const key = `${w.wallId}|${wallEnd}|${g.b.kind}|${g.b.id ?? ''}`;
+    const prev = ctx.prevMotifs.get(key);
+    const ground = ctx.arch.index === 0;
+    const sw = w.s;
+    let age: number;
+    const moved = prev ? Math.abs(prev.sRef * ch.k - sw) : Infinity;
+    if (ground) age = Infinity;
+    else if (prev && moved <= 2 * ovh + 1e-6) age = prev.age + 1;
+    else age = 0;
+    // stubs grow toward each other; a moving bound shares the per-layer overhang budget (diagonal growth)
+    const budget = ovh * 0.95;
+    let stub: number;
+    if (age === Infinity) stub = Infinity;
+    else if (age === 0 || !prev) stub = budget;
+    else stub = prev.stub + Math.sqrt(Math.max(0, budget * budget - moved * moved));
+    // gap to the facing territory piece along the host
+    let gap = Infinity;
+    const ivs = ch.intervals;
+    const k = ivs.indexOf(iv);
+    if (g.start && (k > 0 || ch.closed) && ivs.length > 1) {
+      const pv = ivs[(k - 1 + ivs.length) % ivs.length];
+      gap = iv.s0 - pv.s1;
+      if (gap < 0) gap += C.length;
+    }
+    if (!g.start && (k < ivs.length - 1 || ch.closed) && ivs.length > 1) {
+      const nx = ivs[(k + 1) % ivs.length];
+      gap = nx.s0 - iv.s1;
+      if (gap < 0) gap += C.length;
+    }
+    const flatFrac = Math.min(1, (b * 0.6) / Math.max(1e-6, rOuter));
+    // jambs are square (their cross bar supports the merge when an opening closes)
+    const target = g.b.kind === 'jamb' ? 0 : roundTarget ? 1 : flatFrac;
+    const rate = (3 * ovh) / Math.max(1e-6, rOuter);
+    const closed = 2 * stub >= 2 * rOuter - 1e-9;
+    let rho: number;
+    if (!closed) rho = 0;
+    else if (ground || !prev) rho = ground ? target : Math.min(target, rate);
+    else rho = prev.rho + Math.max(-rate, Math.min(rate, target - prev.rho));
+    rho = Math.max(0, Math.min(rho, (0.5 * gap) / Math.max(1e-6, rOuter), 1));
+    ctx.motifs.set(key, { sRef: sw / ch.k, age: Math.min(age, 1e6), rho, stub: closed ? Infinity : stub });
+    if (!closed && !ctx.notes.includes(`progressive:${w.wallId}`)) ctx.notes.push(`progressive:${w.wallId}`);
+    return { stub, rho };
+  }
+
   function lanePart(iv: Interval, lanesOverride?: number[]) {
     const tl = (lanesOverride ?? spec.lanes).map((t) => ch.center + t).sort((x, y) => x - y);
     const N = tl.length;
@@ -126,25 +186,29 @@ export function generateChain(ctx: GenCtx, ch: Chain): ChainOutput {
     }
     const g0 = boundGeom(iv, 0);
     const g1 = boundGeom(iv, 1);
-    const style: EndStyle = sys.endStyle === 'flat' ? 'flat' : 'rounded';
     const sp = N > 1 ? (tl[N - 1] - tl[0]) / (N - 1) : b;
+    const rOuter = N > 1 ? (tl[N - 1] - tl[0]) / 2 : b / 2;
     const plan0 = capPlan(N, g0.b.kind === 'junction', 'B');
     const plan1 = capPlan(N, g1.b.kind === 'junction', 'A');
     const sStart: number[] = tl.map(() => g0.inner + b / 2);
     const sEnd: number[] = tl.map(() => g1.inner - b / 2);
-    const capsToDraw: { g: BoundGeom; a: number; c: number; tip: number; flat: boolean }[] = [];
+    const capsToDraw: { g: BoundGeom; a: number; c: number; tip: number; rho: number; stub: number }[] = [];
     const applyPlan = (plan: CapPlan, g: BoundGeom, arr: number[]) => {
       const dir = g.start ? 1 : -1;
       const baseTip = g.start ? g.inner + b / 2 : g.inner - b / 2;
       for (const i of plan.open) arr[i] = g.s; // to the wall end; fitted to the edge after
-      for (const pr of plan.pairs) {
-        const tip = baseTip + dir * pr.level * sp;
-        const flat = pr.flat || style === 'flat';
-        const r = Math.abs(tl[pr.a] - tl[pr.c]) / 2;
-        const pull = flat ? Math.min(r, b * 0.6, sp / 2) : r;
-        arr[pr.a] = tip + dir * pull;
-        arr[pr.c] = tip + dir * pull;
-        capsToDraw.push({ g, a: pr.a, c: pr.c, tip, flat });
+      if (plan.pairs.length) {
+        const m = capMotif(iv, g, rOuter, sys.endStyle !== 'flat');
+        for (const pr of plan.pairs) {
+          const tip = baseTip + dir * pr.level * sp;
+          const r = Math.abs(tl[pr.a] - tl[pr.c]) / 2;
+          const rho = pr.flat ? Math.min(m.rho * rOuter, b * 0.6, r) : m.rho * r;
+          const open = 2 * m.stub < 2 * r - 1e-9;
+          const pull = open ? 0 : rho;
+          arr[pr.a] = tip + dir * pull;
+          arr[pr.c] = tip + dir * pull;
+          capsToDraw.push({ g, a: pr.a, c: pr.c, tip, rho: open ? 0 : rho, stub: open ? m.stub : Infinity });
+        }
       }
       for (const i of plan.dangling) arr[i] = baseTip;
     };
@@ -155,8 +219,8 @@ export function generateChain(ctx: GenCtx, ch: Chain): ChainOutput {
       const e = sEnd[i];
       if (e - a < 1e-3) return null;
       let pts = lanePoints(a, e, t);
-      if (plan0.open.includes(i)) pts = fitEnd(pts, true, g0.b.pR, g0.b.pL);
-      if (plan1.open.includes(i)) pts = fitEnd(pts, false, g1.b.pR, g1.b.pL);
+      if (plan0.open.includes(i)) pts = fitEnd(pts, true, g0.b.pR, g0.b.pL, g0.out);
+      if (plan1.open.includes(i)) pts = fitEnd(pts, false, g1.b.pR, g1.b.pL, g1.out);
       return addBead(pts, 'lane');
     });
     // caps from the actual lane ends
@@ -167,7 +231,16 @@ export function generateChain(ctx: GenCtx, ch: Chain): ChainOutput {
       const pa = cp.g.start ? la.pts[0] : la.pts[la.pts.length - 1];
       const pc = cp.g.start ? lc.pts[0] : lc.pts[lc.pts.length - 1];
       const sA = cp.g.start ? sStart[cp.a] : sEnd[cp.a];
-      const pts = laneCap(cp.g, sA, tl[cp.a], tl[cp.c], cp.tip, cp.flat);
+      if (Number.isFinite(cp.stub)) {
+        // progressive closure: stubs grow toward each other from both lanes
+        const sg = Math.sign(tl[cp.c] - tl[cp.a]);
+        const sa = [pa, mapST(C, sA, tl[cp.a] + sg * cp.stub)];
+        const sc = [pc, mapST(C, sA, tl[cp.c] - sg * cp.stub)];
+        addBead(sa, 'cap');
+        addBead(sc, 'cap');
+        continue;
+      }
+      const pts = laneCap(cp.g, sA, tl[cp.a], tl[cp.c], cp.rho);
       pts[0] = pa;
       pts[pts.length - 1] = pc;
       addBead(pts, 'cap');
@@ -200,31 +273,27 @@ export function generateChain(ctx: GenCtx, ch: Chain): ChainOutput {
     return pts;
   }
 
-  function laneCap(g: BoundGeom, sLane: number, ta: number, tc: number, tip: number, flat: boolean): Vec[] {
+  /** Cap between two lanes ending at sLane: a rounded rectangle whose fillet is rho (0 = flat, r = semicircle). */
+  function laneCap(g: BoundGeom, sLane: number, ta: number, tc: number, rho: number): Vec[] {
     const dir = g.start ? -1 : 1; // toward the edge
     const lo = Math.min(ta, tc);
     const hi = Math.max(ta, tc);
+    const r = Math.max(0, Math.min(rho, (hi - lo) / 2));
     const pts: { s: number; t: number }[] = [];
-    if (flat) {
-      const f = Math.max(0.05, Math.abs(tip - sLane));
-      const n = 6;
-      for (let i = 0; i <= n; i++) {
-        const th = (Math.PI / 2) * (i / n);
-        pts.push({ s: sLane + dir * f * Math.sin(th), t: lo + f - f * Math.cos(th) });
-      }
-      for (let i = 0; i <= n; i++) {
-        const th = (Math.PI / 2) * (i / n);
-        pts.push({ s: sLane + dir * f * Math.cos(th), t: hi - f + f * Math.sin(th) });
-      }
+    const n = Math.max(4, Math.ceil(r * 8));
+    if (r < 1e-6) {
+      pts.push({ s: sLane, t: lo }, { s: sLane, t: hi });
     } else {
-      const r = (hi - lo) / 2;
-      const cS = sLane;
-      const n = Math.max(12, Math.ceil(r * 6));
       for (let i = 0; i <= n; i++) {
-        const th = -Math.PI / 2 + (Math.PI * i) / n;
-        pts.push({ s: cS + dir * r * Math.cos(th), t: (lo + hi) / 2 + r * Math.sin(th) });
+        const th = (Math.PI / 2) * (i / n);
+        pts.push({ s: sLane + dir * r * Math.sin(th), t: lo + r - r * Math.cos(th) });
       }
-      void tip;
+      for (let i = 0; i <= n; i++) {
+        const th = (Math.PI / 2) * (i / n);
+        const q = { s: sLane + dir * r * Math.cos(th), t: hi - r + r * Math.sin(th) };
+        if (i === 0 && Math.abs(q.t - pts[pts.length - 1].t) < 1e-9) continue;
+        pts.push(q);
+      }
     }
     const world = pts.map((q) => mapST(C, q.s, q.t));
     return ta <= tc ? world : world.reverse();
@@ -479,17 +548,14 @@ export function generateChain(ctx: GenCtx, ch: Chain): ChainOutput {
     sEnd: number;
   }
 
-  function termOf(pts: Vec[], atStart: boolean, t: number, beadId: number): Term {
-    const n = pts.length;
-    if (n === 1) return { p: pts[0], d: { x: 0, y: 0 }, t, beadId, end: atStart ? 0 : 1 };
-    const p0 = atStart ? pts[0] : pts[n - 1];
-    let k = 1;
-    let q = atStart ? pts[k] : pts[n - 1 - k];
-    while (dist(p0, q) < 0.05 && k < n - 1) {
-      k++;
-      q = atStart ? pts[k] : pts[n - 1 - k];
-    }
-    return { p: p0, d: norm(sub(p0, q)), t, beadId, end: atStart ? 0 : 1 };
+  /** Exact terminal of a parametric strand st(x) at x, stepping outward by dx. */
+  function makeTerm(stAt: (x: number) => { s: number; t: number }, x: number, dx: number, beadId: number, end: 0 | 1): Term {
+    const a = stAt(x);
+    const c = stAt(x + dx);
+    const p = mapST(C, a.s, a.t);
+    const q = mapST(C, c.s, c.t);
+    const L = Math.hypot(c.s - a.s, c.t - a.t) || 1;
+    return { p, d: norm(sub(q, p)), s: a.s, t: a.t, ds: (c.s - a.s) / L, dt: (c.t - a.t) / L, beadId, end };
   }
 
   function buildSequence(sq: Anchor[], lo: number, hi: number): BuiltSeq {
@@ -513,39 +579,43 @@ export function generateChain(ctx: GenCtx, ch: Chain): ChainOutput {
     const phi = phaseFn(sq);
     if (spec.type === 'chained') {
       for (let r = 0; r < 2; r++) {
-        const pts = coilPoints(phi(sA), phi(sB), sq, r);
+        const st = coilST(sq, r);
+        const f0 = phi(sA);
+        const f1 = phi(sB);
+        const n = Math.max(2, Math.ceil((Math.abs(f1 - f0) / (2 * Math.PI)) * 72));
+        const pts: Vec[] = [];
+        for (let q = 0; q <= n; q++) {
+          const x = st(f0 + ((f1 - f0) * q) / n);
+          pts.push(mapST(C, x.s, x.t));
+        }
         const bead = addBead(pts, 'coil');
-        const tAt = (s: number) => ch.center + spec.rows[r] + spec.amp * Math.cos(phi(s) + Math.PI * r);
         const id = bead ? bead.id : -1;
-        startTerms.push(termOf(pts, true, tAt(sA), id));
-        endTerms.push(termOf(pts, false, tAt(sB), id));
+        startTerms.push(makeTerm(st, f0, -1e-3, id, 0));
+        endTerms.push(makeTerm(st, f1, 1e-3, id, 1));
       }
       return { startTerms, endTerms, sStart: sA, sEnd: sB };
     }
     const K = spec.count;
     const m = Math.max(1, Math.ceil((sB - sA) / 0.25));
     for (let i = 0; i < K; i++) {
-      if (sB - sA < 1e-6) {
-        const pt = mapST(C, sA, strandT(i, phi(sA)));
-        const d = tangentAt(C, sA);
-        startTerms.push({ p: pt, d: mul(d, -1), t: strandT(i, phi(sA)), beadId: -1, end: 0 });
-        endTerms.push({ p: pt, d, t: strandT(i, phi(sB)), beadId: -1, end: 1 });
-        continue;
+      const st = (x: number) => ({ s: x, t: strandT(i, phi(x)) });
+      let id = -1;
+      if (sB - sA >= 1e-6) {
+        const pts: Vec[] = [];
+        for (let q = 0; q <= m; q++) {
+          const x = st(sA + ((sB - sA) * q) / m);
+          pts.push(mapST(C, x.s, x.t));
+        }
+        id = addBead(pts, 'strand')?.id ?? -1;
       }
-      const pts: Vec[] = [];
-      for (let q = 0; q <= m; q++) {
-        const s = sA + ((sB - sA) * q) / m;
-        pts.push(mapST(C, s, strandT(i, phi(s))));
-      }
-      const bead = addBead(pts, 'strand');
-      startTerms.push(termOf(pts, true, strandT(i, phi(sA)), bead?.id ?? -1));
-      endTerms.push(termOf(pts, false, strandT(i, phi(sB)), bead?.id ?? -1));
+      startTerms.push(makeTerm(st, sA, -1e-3, id, 0));
+      endTerms.push(makeTerm(st, sB, 1e-3, id, 1));
     }
     return { startTerms, endTerms, sStart: sA, sEnd: sB };
   }
 
-  function coilPoints(f0: number, f1: number, sq: Anchor[], r: number): Vec[] {
-    // invert φ(s): S(φ) piecewise linear through anchors, extrapolated at end rates
+  /** Coil row r as a function of phase: (s, t) of a prolate trochoid whose advance follows the anchors. */
+  function coilST(sq: Anchor[], r: number): (f: number) => { s: number; t: number } {
     const ph = sq.map((a) => spec.phi0 + spec.dphi * a.j);
     const last = sq.length - 1;
     const S = (f: number) => {
@@ -556,15 +626,11 @@ export function generateChain(ctx: GenCtx, ch: Chain): ChainOutput {
       while (i < last - 1 && f > ph[i + 1]) i++;
       return sq[i].s + ((f - ph[i]) / (ph[i + 1] - ph[i])) * (sq[i + 1].s - sq[i].s);
     };
-    const n = Math.max(2, Math.ceil((Math.abs(f1 - f0) / (2 * Math.PI)) * 72));
-    const pts: Vec[] = [];
     const rho = spec.amp;
-    for (let q = 0; q <= n; q++) {
-      const f = f0 + ((f1 - f0) * q) / n;
+    return (f: number) => {
       const ang = f + Math.PI * r;
-      pts.push(mapST(C, S(f) - rho * Math.sin(ang) * (r === 0 ? 1 : -1), ch.center + spec.rows[r] + rho * Math.cos(ang)));
-    }
-    return pts;
+      return { s: S(f) - rho * Math.sin(ang) * (r === 0 ? 1 : -1), t: ch.center + spec.rows[r] + rho * Math.cos(ang) };
+    };
   }
 
   function buildLoop(anchors: Anchor[]) {
@@ -653,28 +719,30 @@ export function generateChain(ctx: GenCtx, ch: Chain): ChainOutput {
     }
   }
 
-  /** Connector around an authored corner through the corner's offset vertex. */
+  /**
+   * Connector around an authored corner: straight toward the tangent
+   * intersection X, a fillet there, straight away. The inner side of the turn
+   * keeps a small fillet (it must not cut the concave face); the outer side
+   * follows the architectural corner treatment (tight for miter, wide for round).
+   */
   function cornerConnector(x: Term, y: Term, sc: number): Vec[] {
+    const dA = x.d;
+    const dB = mul(y.d, -1);
+    const X = lineIntersect(x.p, dA, y.p, dB);
+    if (!(X && X.t > 1e-6 && X.u < -1e-6)) return connector(x.p, x.d, y.p, dB, 24);
     const L = C.length;
     const sw = C.closed ? ((sc % L) + L) % L : sc;
     const k = C.corners.reduce((best, c) => (Math.abs(c.s - sw) < Math.abs(best.s - sw) ? c : best), C.corners[0]);
-    const Pc = C.pts[k.i];
-    const d1 = norm(C.tanIn[k.i] ?? C.tan[Math.max(0, k.i - 1)]);
-    const d2 = norm(C.tan[k.i]);
-    const n1 = { x: -d1.y, y: d1.x };
-    const n2 = { x: -d2.y, y: d2.x };
-    const tm = (x.t + y.t) / 2;
-    const den = 1 + dot(n1, n2);
-    const outer = Math.sign(k.angle) * tm < 0;
-    let V: Vec;
-    if (outer && ch.joinAt(sc) === 'round') V = add(Pc, mul(norm(add(n1, n2)), Math.abs(tm) * Math.sign(tm)));
-    else V = add(Pc, mul(add(n1, n2), tm / Math.max(0.2, den)));
-    const dV = norm(add(d1, d2));
-    const h1 = dist(x.p, V) * 0.45;
-    const h2 = dist(V, y.p) * 0.45;
-    const c1 = cubic(x.p, add(x.p, mul(x.d, h1)), sub(V, mul(dV, h1)), V, 16);
-    const c2 = cubic(V, add(V, mul(dV, h2)), add(y.p, mul(y.d, h2)), y.p, 16);
-    return [...c1, ...c2.slice(1)];
+    const tm = (x.t + y.t) / 2 - ch.center;
+    const inner = Math.sign(k?.angle ?? 1) * tm > 0;
+    const la = dist(x.p, X.p);
+    const lb = dist(y.p, X.p);
+    const m = Math.min(la, lb);
+    const f = inner ? Math.min(0.6 * b, 0.45 * m) : ch.joinAt(sc) === 'round' ? 0.8 * m : Math.min(1.5 * b, 0.45 * m);
+    const A2 = lerp(X.p, x.p, f / la);
+    const B2 = lerp(X.p, y.p, f / lb);
+    const fil = cubic(A2, lerp(A2, X.p, 0.55), lerp(B2, X.p, 0.55), B2, 16);
+    return [x.p, ...fil, y.p];
   }
 
   function boundMotif(terms: Term[], g: BoundGeom) {
@@ -701,18 +769,26 @@ export function generateChain(ctx: GenCtx, ch: Chain): ChainOutput {
     capNested(sorted, g, 0, sys.endStyle);
   }
 
+  /** Nested caps at a bound, built in host (u, v) so they follow the host's curvature. */
   function capNested(sorted: Term[], g: BoundGeom, level0: number, outerStyle: EndStyle) {
     const n = sorted.length;
+    const dir = g.start ? -1 : 1;
+    const draw = (inset: number, fn: (uv: (x: Term) => { u: number; v: number; du: number; dv: number }) => { u: number; v: number }[], ends: Term[]) => {
+      const sTip = g.start ? g.inner + inset : g.inner - inset;
+      const uv = (x: Term) => ({ u: (x.s - sTip) * dir, v: x.t, du: x.ds * dir, dv: x.dt });
+      const pts = fn(uv).map((q) => mapST(C, sTip + q.u * dir, q.v));
+      pts[0] = ends[0].p;
+      if (ends.length > 1) pts[pts.length - 1] = ends[1].p;
+      addBead(pts, 'cap');
+    };
     for (let i = 0; i < Math.floor(n / 2); i++) {
       const A = sorted[i];
       const B = sorted[n - 1 - i];
-      const f = tipFrame(g, b / 2 + (level0 + i) * b);
-      addBead(capPair(A, B, f, i === 0 ? outerStyle : 'rounded', b), 'cap');
+      draw(b / 2 + (level0 + i) * b, (uv) => capPairUV(uv(A), uv(B), i === 0 ? outerStyle : 'rounded', b), [A, B]);
     }
     if (n % 2 === 1) {
       const M = sorted[Math.floor(n / 2)];
-      const f = tipFrame(g, b / 2 + (level0 + Math.floor(n / 2)) * b);
-      addBead(ear(M, f, b, ch.center), 'cap');
+      draw(b / 2 + (level0 + Math.floor(n / 2)) * b, (uv) => earUV(uv(M), b, ch.center), [M]);
     }
   }
 }
@@ -756,24 +832,27 @@ function capPlan(N: number, junction: boolean, endKind: 'A' | 'B'): CapPlan {
   return { pairs, open: [], dangling };
 }
 
-/** Extend or trim a polyline end so it terminates on the edge line through e1,e2. */
-export function fitEnd(pts: Vec[], atStart: boolean, e1: Vec, e2: Vec): Vec[] {
+/**
+ * Extend or trim a polyline end so it terminates on the edge line through
+ * e1,e2. `outward` points out of the territory at that end.
+ */
+export function fitEnd(pts: Vec[], atStart: boolean, e1: Vec, e2: Vec, outward: Vec): Vec[] {
   if (pts.length < 2) return pts;
   const ed = sub(e2, e1);
   if (Math.hypot(ed.x, ed.y) < 1e-9) return pts;
   const arr = atStart ? [...pts] : [...pts].reverse();
-  const side = (q: Vec) => cross(ed, sub(q, e1));
-  const inSign = Math.sign(side(arr[arr.length - 1])) || 1;
-  // drop points beyond the edge
+  // signed distance: positive inside (opposite to `outward`)
+  let nIn = norm({ x: -ed.y, y: ed.x });
+  if (dot(nIn, outward) > 0) nIn = mul(nIn, -1);
+  const side = (q: Vec) => dot(sub(q, e1), nIn);
   let k = 0;
-  while (k < arr.length - 1 && Math.sign(side(arr[k])) !== inSign && Math.abs(side(arr[k])) > 1e-9) k++;
+  while (k < arr.length - 1 && side(arr[k]) < -1e-9) k++;
   if (k > 0) {
     const X = lineIntersect(arr[k - 1], sub(arr[k], arr[k - 1]), e1, ed);
     const rest = arr.slice(k);
     const res = X ? [X.p, ...rest] : rest;
     return atStart ? res : res.reverse();
   }
-  // extend along the end direction to the edge
   const d = sub(arr[0], arr[1]);
   const X = lineIntersect(arr[0], d, e1, ed);
   if (X && X.t > 1e-9 && X.t * Math.hypot(d.x, d.y) < 50) {

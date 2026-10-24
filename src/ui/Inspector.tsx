@@ -4,7 +4,7 @@ import type { Wall, Shape, Opening, Project } from '../model/types';
 import { Num, Sel, Text, Group, Check } from './widgets';
 import { rotateSelection, selectConnected, duplicateSelection, deleteSelection, toggleCrossing, moveSelection } from './actions';
 import { stateTopology, globalCurves } from '../arch/layer';
-import { checkOpening } from '../arch/profiles';
+import { validateOpening } from '../arch/openingCheck';
 import { stateName } from '../arch/states';
 import { SYSTEM_LABEL } from '../model/defaults';
 import { crossingKey } from '../arch/topology';
@@ -207,7 +207,7 @@ export function OpeningInspector({ o }: { o: Opening }) {
       const x = d.openings.find((q) => q.id === o.id);
       if (x) (x as Opening)[k] = v;
     });
-  const chk = checkOpening(o, project.assembly.layerHeight, project.material);
+  const chk = validateOpening(project, o);
   const L = host ? globalCurves.get(host).length : 0;
   return (
     <div className="panel-scroll" data-testid="opening-inspector">

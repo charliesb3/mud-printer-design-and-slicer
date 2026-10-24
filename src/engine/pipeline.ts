@@ -5,7 +5,7 @@ import { finalSupport } from '../construct/support';
 import type { Bead, SupportFinding } from '../construct/types';
 import { buildTrails, orderTrails, simplify, Run } from '../route/route';
 import { envelopePieces, prelimSupport, PrelimFinding, EnvPiece, pointInRings } from '../arch/envelope';
-import { checkOpening } from '../arch/profiles';
+import { validateOpening } from '../arch/openingCheck';
 import { constructionHash } from './hash';
 import type { Vec } from '../geom/vec';
 import { mapST } from '../construct/mapping';
@@ -70,6 +70,7 @@ export function generate(p: Project, onProgress?: (done: number, total: number) 
   let state: LayerGenState | null = null;
   let prevBeads: Bead[] | null = null;
   let seam: Vec = p.routing.start ?? { x: 0, y: 0 };
+  const progressive = new Map<string, [number, number]>();
   for (let i = 0; i < N; i++) {
     const arch = evaluateLayer(p, i, topo, curves);
     const g = generateLayer(p, arch, state);
@@ -88,6 +89,10 @@ export function generate(p: Project, onProgress?: (done: number, total: number) 
       for (const a of g.anchors.get(ch.id) ?? []) anchors.push({ chainId: ch.id, ...a, p: mapST(ch.curve, a.s, ch.center) });
     }
     for (const u of g.unsolved) notes.add(`Layer ${i + 1}: ${u.message}`);
+    for (const w of g.progressive) {
+      const r = progressive.get(w);
+      progressive.set(w, r ? [r[0], i] : [i, i]);
+    }
     layers.push({
       index: i,
       z: arch.z,
@@ -102,6 +107,10 @@ export function generate(p: Project, onProgress?: (done: number, total: number) 
     });
     prevBeads = g.beads;
     onProgress?.(i + 1, N);
+  }
+  for (const [w, [a, b]] of progressive) {
+    const name = p.walls.find((x) => x.id === w)?.name ?? w;
+    notes.add(`${name}: newly appearing end caps close progressively (stubs grow ≤ Maximum Overhang per layer) — open between layers ${a + 1}–${b + 1}.`);
   }
   return { hash: constructionHash(p), layers, findings, notes: [...notes], ms: Date.now() - t0 };
 }
@@ -131,7 +140,7 @@ export function preliminary(p: Project, keepEnvelopes = false): PrelimResult {
     prev = env;
   }
   const openings = p.openings.map((o) => {
-    const c = checkOpening(o, p.assembly.layerHeight, p.material);
+    const c = validateOpening(p, o);
     return { id: o.id, valid: c.valid, hint: c.hint, maxStep: c.maxStep, needsHeader: c.needsHeader };
   });
   return { findings, openings, envelopes: envs };
