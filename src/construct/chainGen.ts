@@ -1,0 +1,784 @@
+import type { Project, WallSystem, EndStyle } from '../model/types';
+import type { LayerArch, Chain, Interval, Bound } from '../arch/layer';
+import { chainToWall, wallToChain } from '../arch/layer';
+import { frameAt, project as projectCurve, pointAt, cornersBetween } from '../geom/curve';
+import { offsetPath, offsetLoop, MINOR_CORNER } from '../geom/offset';
+import { Vec, add, sub, mul, dot, norm, cross, lineIntersect, lerp, dist } from '../geom/vec';
+import type { Bead, Terminal, Cell, BeadRole } from './types';
+import { systemSpec, SystemSpec } from './systems';
+import { mapST, tangentAt, cubic } from './mapping';
+import { updateLattice, Anchor, Run } from './lattice';
+import { capPair, ear, connector, Term, TipFrame } from './motifs';
+import { defaultSystem } from '../model/defaults';
+
+export interface GenCtx {
+  p: Project;
+  arch: LayerArch;
+  ids: { bead: number; cell: number };
+  prevCells: Cell[];
+  prevK: number;
+  notes: string[];
+}
+
+export interface ChainOutput {
+  beads: Bead[];
+  terminals: Terminal[];
+  cells: Cell[];
+  anchors: { s: number; j: number; id: number; born: boolean }[];
+}
+
+export function systemFor(p: Project, ch: Chain): WallSystem {
+  const sys = p.systems.find((s) => s.id === ch.systemId) ?? defaultSystem('hollow');
+  if (ch.kind === 'thin' && sys.type !== 'thin') return { ...sys, type: 'thin' };
+  return sys;
+}
+
+interface BoundGeom {
+  b: Bound;
+  s: number;
+  /** innermost s of the end edge (territory side) */
+  inner: number;
+  out: Vec; // outward chain direction
+  start: boolean;
+}
+
+export function generateChain(ctx: GenCtx, ch: Chain): ChainOutput {
+  const { p } = ctx;
+  const mat = p.material;
+  const b = mat.beadWidth;
+  const sys = systemFor(p, ch);
+  const spec = systemSpec(sys, ch.width, !ch.closed || ch.intervals.some((iv) => !iv.loop), mat, ch.k, p.assembly.scaleMode);
+  for (const n of spec.notes) if (!ctx.notes.includes(n)) ctx.notes.push(n);
+  const C = ch.curve;
+  const out: ChainOutput = { beads: [], terminals: [], cells: [], anchors: [] };
+  const wallIds = ch.parts.map((q) => q.wallId);
+
+  const addBead = (pts: Vec[], role: BeadRole, closed = false, attach?: Bead['attach']): Bead | null => {
+    const clean: Vec[] = [];
+    for (const q of pts) {
+      if (!Number.isFinite(q.x) || !Number.isFinite(q.y)) continue;
+      const l = clean[clean.length - 1];
+      if (!l || dist(l, q) > 1e-7) clean.push(q);
+    }
+    if (clean.length < 2) return null;
+    const bead: Bead = { id: ctx.ids.bead++, pts: clean, closed, wallIds, systemId: sys.id, chainId: ch.id, role, attach };
+    out.beads.push(bead);
+    return bead;
+  };
+
+  const boundGeom = (iv: Interval, which: 0 | 1): BoundGeom => {
+    const bd = (which === 0 ? iv.b0 : iv.b1)!;
+    const s = which === 0 ? iv.s0 : iv.s1;
+    const P = mapST(C, s, 0);
+    const T = tangentAt(C, s);
+    const sOf = (q: Vec) => s + dot(sub(q, P), T);
+    const sR = sOf(bd.pR);
+    const sL = sOf(bd.pL);
+    return {
+      b: bd,
+      s,
+      inner: which === 0 ? Math.max(sR, sL) : Math.min(sR, sL),
+      out: which === 0 ? mul(T, -1) : T,
+      start: which === 0,
+    };
+  };
+
+  const tipFrame = (g: BoundGeom, inset: number): TipFrame => {
+    const sTip = g.start ? g.inner + inset : g.inner - inset;
+    const f = frameAt(C, Math.max(0, Math.min(C.length, sTip)));
+    const tip = mapST(C, sTip, 0);
+    return { tip, out: g.out, n: f.n, tc: 0 };
+  };
+
+  const edgePoint = (g: BoundGeom, t: number): Vec => {
+    // point on the end edge at lateral coordinate t (edge spans pR..pL = territory faces)
+    const tR = ch.center - ch.width / 2;
+    const f = (t - tR) / Math.max(1e-9, ch.width);
+    return lerp(g.b.pR, g.b.pL, f);
+  };
+
+  const registerTerminal = (g: BoundGeom, side: 'L' | 'R', point: Vec, beadId: number, beadEnd: 0 | 1) => {
+    const j = g.b.junction!;
+    const sChain = g.s;
+    const w = chainToWall(ch, g.start ? sChain + 1e-6 : sChain - 1e-6);
+    const part = ch.parts.find((q) => q.wallId === w.wallId)!;
+    // the wall end at this junction (wall orientation)
+    const atChainStart = g.start;
+    const wallRole: 'start' | 'end' = atChainStart !== part.reversed ? 'start' : 'end';
+    out.terminals.push({ chainId: ch.id, wallId: w.wallId, role: wallRole, junctionKey: j.key, side, beadId, beadEnd, point, dir: g.out });
+  };
+
+  for (const iv of ch.intervals) {
+    if (spec.lanes.length > 0) lanePart(iv);
+    if (spec.cells) cellPart(iv);
+  }
+  return out;
+
+  // -------------------------------------------------------------------------
+  // Lane systems (Hollow, Parallel, THIN, Skin+Web skins)
+
+  function lanePart(iv: Interval, lanesOverride?: number[]) {
+    const tl = (lanesOverride ?? spec.lanes).map((t) => ch.center + t).sort((x, y) => x - y);
+    const N = tl.length;
+    if (iv.loop) {
+      for (const t of tl) addBead(offsetLoop(C, t, ch.joinAt), 'lane', true);
+      return;
+    }
+    const g0 = boundGeom(iv, 0);
+    const g1 = boundGeom(iv, 1);
+    const style: EndStyle = sys.endStyle === 'flat' ? 'flat' : 'rounded';
+    const sp = N > 1 ? (tl[N - 1] - tl[0]) / (N - 1) : b;
+    const plan0 = capPlan(N, g0.b.kind === 'junction', 'B');
+    const plan1 = capPlan(N, g1.b.kind === 'junction', 'A');
+    const sStart: number[] = tl.map(() => g0.inner + b / 2);
+    const sEnd: number[] = tl.map(() => g1.inner - b / 2);
+    const capsToDraw: { g: BoundGeom; a: number; c: number; tip: number; flat: boolean }[] = [];
+    const applyPlan = (plan: CapPlan, g: BoundGeom, arr: number[]) => {
+      const dir = g.start ? 1 : -1;
+      const baseTip = g.start ? g.inner + b / 2 : g.inner - b / 2;
+      for (const i of plan.open) arr[i] = g.s; // to the wall end; fitted to the edge after
+      for (const pr of plan.pairs) {
+        const tip = baseTip + dir * pr.level * sp;
+        const flat = pr.flat || style === 'flat';
+        const r = Math.abs(tl[pr.a] - tl[pr.c]) / 2;
+        const pull = flat ? Math.min(r, b * 0.6, sp / 2) : r;
+        arr[pr.a] = tip + dir * pull;
+        arr[pr.c] = tip + dir * pull;
+        capsToDraw.push({ g, a: pr.a, c: pr.c, tip, flat });
+      }
+      for (const i of plan.dangling) arr[i] = baseTip;
+    };
+    applyPlan(plan0, g0, sStart);
+    applyPlan(plan1, g1, sEnd);
+    const laneBeads: (Bead | null)[] = tl.map((t, i) => {
+      const a = sStart[i];
+      const e = sEnd[i];
+      if (e - a < 1e-3) return null;
+      let pts = lanePoints(a, e, t);
+      if (plan0.open.includes(i)) pts = fitEnd(pts, true, g0.b.pR, g0.b.pL);
+      if (plan1.open.includes(i)) pts = fitEnd(pts, false, g1.b.pR, g1.b.pL);
+      return addBead(pts, 'lane');
+    });
+    // caps from the actual lane ends
+    for (const cp of capsToDraw) {
+      const la = laneBeads[cp.a];
+      const lc = laneBeads[cp.c];
+      if (!la || !lc) continue;
+      const pa = cp.g.start ? la.pts[0] : la.pts[la.pts.length - 1];
+      const pc = cp.g.start ? lc.pts[0] : lc.pts[lc.pts.length - 1];
+      const sA = cp.g.start ? sStart[cp.a] : sEnd[cp.a];
+      const pts = laneCap(cp.g, sA, tl[cp.a], tl[cp.c], cp.tip, cp.flat);
+      pts[0] = pa;
+      pts[pts.length - 1] = pc;
+      addBead(pts, 'cap');
+    }
+    // junction terminals (outer lanes)
+    for (const [g, plan] of [
+      [g0, plan0],
+      [g1, plan1],
+    ] as const) {
+      if (g.b.kind !== 'junction') continue;
+      for (const i of plan.open) {
+        const bead = laneBeads[i];
+        if (!bead) continue;
+        const end: 0 | 1 = g.start ? 0 : 1;
+        const pt = end === 0 ? bead.pts[0] : bead.pts[bead.pts.length - 1];
+        registerTerminal(g, i === 0 ? 'R' : 'L', pt, bead.id, end);
+      }
+    }
+  }
+
+  function lanePoints(a: number, e: number, t: number): Vec[] {
+    const L = C.length;
+    if (C.closed) return offsetPath(C, a, e, t, ch.joinAt);
+    const ca = Math.max(0, Math.min(L, a));
+    const ce = Math.max(0, Math.min(L, e));
+    let pts = ce > ca ? offsetPath(C, ca, ce, t, ch.joinAt) : [];
+    if (a < 0) pts = [mapST(C, a, t), ...(pts.length ? pts : [mapST(C, 0, t)])];
+    if (e > L) pts = [...(pts.length ? pts : [mapST(C, L, t)]), mapST(C, e, t)];
+    if (pts.length === 0) pts = [mapST(C, a, t), mapST(C, e, t)];
+    return pts;
+  }
+
+  function laneCap(g: BoundGeom, sLane: number, ta: number, tc: number, tip: number, flat: boolean): Vec[] {
+    const dir = g.start ? -1 : 1; // toward the edge
+    const lo = Math.min(ta, tc);
+    const hi = Math.max(ta, tc);
+    const pts: { s: number; t: number }[] = [];
+    if (flat) {
+      const f = Math.max(0.05, Math.abs(tip - sLane));
+      const n = 6;
+      for (let i = 0; i <= n; i++) {
+        const th = (Math.PI / 2) * (i / n);
+        pts.push({ s: sLane + dir * f * Math.sin(th), t: lo + f - f * Math.cos(th) });
+      }
+      for (let i = 0; i <= n; i++) {
+        const th = (Math.PI / 2) * (i / n);
+        pts.push({ s: sLane + dir * f * Math.cos(th), t: hi - f + f * Math.sin(th) });
+      }
+    } else {
+      const r = (hi - lo) / 2;
+      const cS = sLane;
+      const n = Math.max(12, Math.ceil(r * 6));
+      for (let i = 0; i <= n; i++) {
+        const th = -Math.PI / 2 + (Math.PI * i) / n;
+        pts.push({ s: cS + dir * r * Math.cos(th), t: (lo + hi) / 2 + r * Math.sin(th) });
+      }
+      void tip;
+    }
+    const world = pts.map((q) => mapST(C, q.s, q.t));
+    return ta <= tc ? world : world.reverse();
+  }
+
+  // -------------------------------------------------------------------------
+  // Cell systems (Skin+Web web, Interleaved, Linked, Chained)
+
+  function cellPart(iv: Interval) {
+    const k = ch.k;
+    const L = C.length;
+    const mode = p.assembly.scaleMode;
+    const corners = (iv.loop ? C.corners.map((c) => ({ s: c.s, angle: c.angle })) : cornersBetween(C, iv.s0, iv.s1)).filter(
+      (c) => Math.abs(c.angle) > MINOR_CORNER,
+    );
+    const zc = (ang: number) => (ch.width / 2) * Math.tan(Math.min(Math.abs(ang), 2.6) / 2) + b;
+
+    // carried ancestry → chain s
+    const prev: Anchor[] = [];
+    const ratio = ctx.prevK / k;
+    for (const cell of ctx.prevCells) {
+      const wl = ctx.arch.walls.get(cell.wallId);
+      if (!wl) continue;
+      let u = cell.u;
+      if (mode === 'preserve-physical' && Math.abs(ratio - 1) > 1e-12) {
+        const c = p.assembly.center;
+        const q0 = pointAt(wl.ref, u);
+        const q = add(c, mul(sub(q0, c), ratio));
+        u = projectCurve(wl.ref, q, u, spec.pitch * 2 + 2).s;
+      }
+      const s = wallToChain(ch, cell.wallId, u * k);
+      if (s === null) continue;
+      prev.push({ id: cell.id, s, j: cell.j });
+    }
+
+    const lat = {
+      pitch: spec.pitch,
+      relax: mode === 'preserve-physical',
+      slip: mat.maxOverhang * 0.5,
+      variation: sys.variation,
+      newId: () => ctx.ids.cell++,
+    };
+
+    let anchors: Anchor[];
+    let cyclic = false;
+    let base = 0; // chain s origin for loops with corners
+    if (iv.loop && corners.length === 0) {
+      const mine = prev.map((a) => ({ ...a, s: ((a.s % L) + L) % L }));
+      const parity = spec.type === 'interleaved' && spec.count % 2 === 0 ? 'odd' : spec.type === 'chained' ? 'any' : 'even';
+      anchors = updateLattice(mine, [], { ...lat, loopLength: L, loopParity: parity }).anchors;
+      cyclic = true;
+    } else if (iv.loop) {
+      // closed chain with corners: runs between corners, unwrapped from the first corner
+      base = corners[0].s;
+      const cs = corners.map((c) => ({ s: c.s < base ? c.s + L : c.s, angle: c.angle })).sort((x, y) => x.s - y.s);
+      const runs: Run[] = [];
+      for (let i = 0; i < cs.length; i++) {
+        const a = cs[i].s + zc(cs[i].angle);
+        const e = (i + 1 < cs.length ? cs[i + 1].s : base + L) - zc(i + 1 < cs.length ? cs[i + 1].angle : cs[0].angle);
+        if (e >= a) runs.push({ a, b: e });
+      }
+      const mine = prev.map((a) => {
+        let s = ((a.s % L) + L) % L;
+        if (s < base) s += L;
+        return { ...a, s };
+      });
+      anchors = updateLattice(mine, runs, lat).anchors;
+    } else {
+      const g0 = boundGeom(iv, 0);
+      const g1 = boundGeom(iv, 1);
+      const z0 = g0.b.kind === 'junction' ? b * 1.5 : capDepth(sys.endStyle) + b / 2;
+      const z1 = g1.b.kind === 'junction' ? b * 1.5 : capDepth(sys.endStyle) + b / 2;
+      const a0 = g0.inner + z0;
+      const a1 = g1.inner - z1;
+      let runs: Run[] = a1 >= a0 ? [{ a: a0, b: a1 }] : [];
+      for (const c of corners) {
+        const h = zc(c.angle);
+        const next: Run[] = [];
+        for (const r of runs) {
+          if (c.s + h <= r.a || c.s - h >= r.b) next.push(r);
+          else {
+            if (c.s - h > r.a) next.push({ a: r.a, b: c.s - h });
+            if (c.s + h < r.b) next.push({ a: c.s + h, b: r.b });
+          }
+        }
+        runs = next;
+      }
+      const span = (s: number) => {
+        if (!C.closed) return s;
+        let x = s;
+        while (x < iv.s0 - 1e-6) x += L;
+        while (x > iv.s1 + 1e-6 && x - L >= iv.s0 - 1e-6) x -= L;
+        return x;
+      };
+      const mine = prev.map((a) => ({ ...a, s: span(a.s) })).filter((a) => a.s >= iv.s0 - 1e-6 && a.s <= iv.s1 + 1e-6);
+      if (runs.length === 0) {
+        // too short for a repeat: a clean bounded piece (two lanes with caps)
+        if (!ctx.notes.includes('short-piece')) ctx.notes.push('short-piece');
+        if (spec.type !== 'skin-web') lanePart(iv, spec.h > 1e-6 ? [-spec.h, spec.h] : [0]);
+        return;
+      }
+      anchors = updateLattice(mine, runs, lat).anchors;
+    }
+
+    // persist cells (wall, reference u, phase)
+    for (const a of anchors) {
+      const w = chainToWall(ch, a.s);
+      out.cells.push({ id: a.id, wallId: w.wallId, u: w.s / k, j: a.j });
+      out.anchors.push({ s: a.s, j: a.j, id: a.id, born: !!a.born });
+    }
+    if (anchors.length === 0) return;
+
+    if (cyclic) {
+      buildLoop(anchors);
+      return;
+    }
+    // split into sequences (runs / phase breaks)
+    const seqs: Anchor[][] = [];
+    let cur: Anchor[] = [];
+    const cornerList = (iv.loop ? corners.map((c) => ({ s: c.s < base ? c.s + L : c.s, angle: c.angle })) : corners.map((c) => ({ s: c.s, angle: c.angle }))).sort(
+      (x, y) => x.s - y.s,
+    );
+    const cornerBetween = (x: number, y: number): { s: number; angle: number } | undefined => {
+      const c = cornerList.find((q) => q.s > x && q.s < y);
+      if (c) return c;
+      if (!iv.loop) return undefined;
+      const w = cornerList.find((q) => q.s + L > x && q.s + L < y);
+      return w ? { s: w.s + L, angle: w.angle } : undefined;
+    };
+    const breakBetween = (x: Anchor, y: Anchor) => {
+      if (y.j - x.j < 1) return true;
+      const step = (y.s - x.s) / (y.j - x.j);
+      if (step < spec.pitch * 0.45 || step > spec.pitch * 2.2) return true;
+      return !!cornerBetween(x.s, y.s);
+    };
+    for (const a of anchors) {
+      if (cur.length && breakBetween(cur[cur.length - 1], a)) {
+        seqs.push(cur);
+        cur = [];
+      }
+      cur.push(a);
+    }
+    if (cur.length) seqs.push(cur);
+
+    // extension limits for each sequence (strands grow into zones up to a clean phase)
+    const zgeo = (ang: number) => (ch.width / 2) * Math.tan(Math.min(Math.abs(ang), 2.6) / 2) + b * 0.5;
+    const lim: { lo: number; hi: number; cornerAfter?: { s: number; angle: number } }[] = seqs.map((sq) => ({ lo: sq[0].s, hi: sq[sq.length - 1].s }));
+    const between = (i: number, nextFirst: number, wrapShift: number) => {
+      const last = seqs[i][seqs[i].length - 1].s;
+      const c = cornerBetween(last, nextFirst + wrapShift);
+      if (c) {
+        const cs = c.s;
+        lim[i].hi = cs - zgeo(c.angle);
+        lim[i].cornerAfter = c;
+        return cs + zgeo(c.angle) - wrapShift;
+      }
+      const mid = (last + nextFirst + wrapShift) / 2;
+      lim[i].hi = mid - b * 0.75;
+      return mid + b * 0.75 - wrapShift;
+    };
+    for (let i = 0; i + 1 < seqs.length; i++) lim[i + 1].lo = between(i, seqs[i + 1][0].s, 0);
+    if (iv.loop) {
+      lim[0].lo = between(seqs.length - 1, seqs[0][0].s, L);
+    } else {
+      const g0 = boundGeom(iv, 0);
+      const g1 = boundGeom(iv, 1);
+      lim[0].lo = g0.inner + b / 2 + (g0.b.kind === 'junction' ? b : capDepth(sys.endStyle));
+      lim[seqs.length - 1].hi = g1.inner - b / 2 - (g1.b.kind === 'junction' ? b : capDepth(sys.endStyle));
+    }
+
+    const built = seqs.map((sq, i) => buildSequence(sq, lim[i].lo, lim[i].hi));
+    // motifs
+    const n = built.length;
+    if (iv.loop) {
+      for (let i = 0; i < n; i++) linkSeq(built[i], built[(i + 1) % n], lim[i].cornerAfter);
+    } else {
+      const g0 = boundGeom(iv, 0);
+      const g1 = boundGeom(iv, 1);
+      boundMotif(built[0].startTerms, g0);
+      for (let i = 0; i + 1 < n; i++) linkSeq(built[i], built[i + 1], lim[i].cornerAfter);
+      boundMotif(built[n - 1].endTerms, g1);
+    }
+  }
+
+  function capDepth(style: EndStyle): number {
+    const nest = Math.max(0, Math.floor((spec.count || 2) / 2) - 1) * b;
+    if (style === 'flat') return b * 1.2 + nest;
+    if (style === 'looped') return Math.max(spec.h * 1.0, 1.5 * b) + nest;
+    return Math.max(spec.h * 0.6, b) + nest;
+  }
+
+  /** Phases where a strand set is cleanly separated (terminals for caps/connectors). */
+  function goodPhase(): { base: number; period: number } {
+    if (spec.type === 'interleaved') {
+      const K = spec.count;
+      return { base: spec.phi0, period: K % 2 === 0 ? (2 * Math.PI) / K : Math.PI / K };
+    }
+    if (spec.type === 'linked' || spec.type === 'chained') return { base: Math.PI, period: 2 * Math.PI };
+    return { base: 0, period: Math.PI };
+  }
+
+  // phase of a sequence at s: piecewise linear through anchors, extrapolated at the end rates
+  function phaseFn(sq: Anchor[]): (s: number) => number {
+    const ph = sq.map((a) => spec.phi0 + spec.dphi * a.j);
+    const rate0 = sq.length > 1 ? (ph[1] - ph[0]) / (sq[1].s - sq[0].s) : spec.dphi / spec.pitch;
+    const m = sq.length - 1;
+    const rate1 = sq.length > 1 ? (ph[m] - ph[m - 1]) / (sq[m].s - sq[m - 1].s) : spec.dphi / spec.pitch;
+    return (s: number) => {
+      if (s <= sq[0].s) return ph[0] + (s - sq[0].s) * rate0;
+      if (s >= sq[m].s) return ph[m] + (s - sq[m].s) * rate1;
+      let i = 0;
+      while (i < m - 1 && s > sq[i + 1].s) i++;
+      const f = (s - sq[i].s) / (sq[i + 1].s - sq[i].s);
+      return ph[i] + (ph[i + 1] - ph[i]) * f;
+    };
+  }
+
+  /** Terminal positions: the clean phase nearest the limits, never beyond them. */
+  function terminalRange(sq: Anchor[], lo: number, hi: number): [number, number] {
+    const phi = phaseFn(sq);
+    const gp = goodPhase();
+    const sA = sq[0].s;
+    const sB = sq[sq.length - 1].s;
+    const rate = (s: number) => Math.max(1e-6, (phi(s + 0.01) - phi(s - 0.01)) / 0.02);
+    const mod = (x: number, m: number) => ((x % m) + m) % m;
+    // end side: first good phase at or after sB, pulled back while beyond hi
+    let e = sB + mod(gp.base - phi(sB), gp.period) / rate(sB);
+    while (e > hi + 1e-9 && e - gp.period / rate(e) >= sA - 1e-9) e -= gp.period / rate(e);
+    if (e > hi + 1e-9) e = Math.max(sA, Math.min(sB, hi));
+    let a = sA - mod(phi(sA) - gp.base, gp.period) / rate(sA);
+    while (a < lo - 1e-9 && a + gp.period / rate(a) <= e + 1e-9) a += gp.period / rate(a);
+    if (a < lo - 1e-9) a = Math.min(e, Math.max(sA, lo));
+    if (e < a) e = a;
+    return [a, e];
+  }
+
+  function strandT(i: number, phi: number): number {
+    switch (spec.type) {
+      case 'interleaved':
+        return ch.center + spec.amp * Math.cos(phi + (2 * Math.PI * i) / spec.count);
+      case 'linked':
+        return ch.center + spec.rows[i] + spec.amp * Math.cos(phi + Math.PI * i);
+      default:
+        return ch.center;
+    }
+  }
+
+  interface BuiltSeq {
+    startTerms: Term[];
+    endTerms: Term[];
+    sStart: number;
+    sEnd: number;
+  }
+
+  function termOf(pts: Vec[], atStart: boolean, t: number, beadId: number): Term {
+    const n = pts.length;
+    if (n === 1) return { p: pts[0], d: { x: 0, y: 0 }, t, beadId, end: atStart ? 0 : 1 };
+    const p0 = atStart ? pts[0] : pts[n - 1];
+    let k = 1;
+    let q = atStart ? pts[k] : pts[n - 1 - k];
+    while (dist(p0, q) < 0.05 && k < n - 1) {
+      k++;
+      q = atStart ? pts[k] : pts[n - 1 - k];
+    }
+    return { p: p0, d: norm(sub(p0, q)), t, beadId, end: atStart ? 0 : 1 };
+  }
+
+  function buildSequence(sq: Anchor[], lo: number, hi: number): BuiltSeq {
+    const startTerms: Term[] = [];
+    const endTerms: Term[] = [];
+    if (spec.type === 'skin-web') {
+      const tAt = (a: Anchor) => ch.center + (a.j % 2 === 0 ? -spec.h : spec.h);
+      for (let i = 0; i + 1 < sq.length; i++) {
+        const x = sq[i];
+        const y = sq[i + 1];
+        if (y.j - x.j !== 1) continue;
+        // straight chord between the skin nodes
+        addBead([mapST(C, x.s, tAt(x)), mapST(C, y.s, tAt(y))], 'web', false, [
+          { end: 0, chainId: ch.id, role: 'lane' },
+          { end: 1, chainId: ch.id, role: 'lane' },
+        ]);
+      }
+      return { startTerms, endTerms, sStart: sq[0].s, sEnd: sq[sq.length - 1].s };
+    }
+    const [sA, sB] = terminalRange(sq, lo, hi);
+    const phi = phaseFn(sq);
+    if (spec.type === 'chained') {
+      for (let r = 0; r < 2; r++) {
+        const pts = coilPoints(phi(sA), phi(sB), sq, r);
+        const bead = addBead(pts, 'coil');
+        const tAt = (s: number) => ch.center + spec.rows[r] + spec.amp * Math.cos(phi(s) + Math.PI * r);
+        const id = bead ? bead.id : -1;
+        startTerms.push(termOf(pts, true, tAt(sA), id));
+        endTerms.push(termOf(pts, false, tAt(sB), id));
+      }
+      return { startTerms, endTerms, sStart: sA, sEnd: sB };
+    }
+    const K = spec.count;
+    const m = Math.max(1, Math.ceil((sB - sA) / 0.25));
+    for (let i = 0; i < K; i++) {
+      if (sB - sA < 1e-6) {
+        const pt = mapST(C, sA, strandT(i, phi(sA)));
+        const d = tangentAt(C, sA);
+        startTerms.push({ p: pt, d: mul(d, -1), t: strandT(i, phi(sA)), beadId: -1, end: 0 });
+        endTerms.push({ p: pt, d, t: strandT(i, phi(sB)), beadId: -1, end: 1 });
+        continue;
+      }
+      const pts: Vec[] = [];
+      for (let q = 0; q <= m; q++) {
+        const s = sA + ((sB - sA) * q) / m;
+        pts.push(mapST(C, s, strandT(i, phi(s))));
+      }
+      const bead = addBead(pts, 'strand');
+      startTerms.push(termOf(pts, true, strandT(i, phi(sA)), bead?.id ?? -1));
+      endTerms.push(termOf(pts, false, strandT(i, phi(sB)), bead?.id ?? -1));
+    }
+    return { startTerms, endTerms, sStart: sA, sEnd: sB };
+  }
+
+  function coilPoints(f0: number, f1: number, sq: Anchor[], r: number): Vec[] {
+    // invert φ(s): S(φ) piecewise linear through anchors, extrapolated at end rates
+    const ph = sq.map((a) => spec.phi0 + spec.dphi * a.j);
+    const last = sq.length - 1;
+    const S = (f: number) => {
+      if (sq.length === 1) return sq[0].s + ((f - ph[0]) / spec.dphi) * spec.pitch;
+      if (f <= ph[0]) return sq[0].s + ((f - ph[0]) / (ph[1] - ph[0])) * (sq[1].s - sq[0].s);
+      if (f >= ph[last]) return sq[last].s + ((f - ph[last]) / (ph[last] - ph[last - 1])) * (sq[last].s - sq[last - 1].s);
+      let i = 0;
+      while (i < last - 1 && f > ph[i + 1]) i++;
+      return sq[i].s + ((f - ph[i]) / (ph[i + 1] - ph[i])) * (sq[i + 1].s - sq[i].s);
+    };
+    const n = Math.max(2, Math.ceil((Math.abs(f1 - f0) / (2 * Math.PI)) * 72));
+    const pts: Vec[] = [];
+    const rho = spec.amp;
+    for (let q = 0; q <= n; q++) {
+      const f = f0 + ((f1 - f0) * q) / n;
+      const ang = f + Math.PI * r;
+      pts.push(mapST(C, S(f) - rho * Math.sin(ang) * (r === 0 ? 1 : -1), ch.center + spec.rows[r] + rho * Math.cos(ang)));
+    }
+    return pts;
+  }
+
+  function buildLoop(anchors: Anchor[]) {
+    const L = C.length;
+    // unwrap in phase order
+    const sq = anchors.map((a) => ({ ...a }));
+    for (let i = 1; i < sq.length; i++) {
+      while (sq[i].s < sq[i - 1].s) sq[i].s += L;
+    }
+    const n = sq.length;
+    const closure = { id: -1, s: sq[0].s + L, j: sq[n - 1].j + 1 };
+    const gap = closure.s - sq[n - 1].s;
+    const lo = sq[0].s - (gap / 2 - b * 0.75);
+    const hi = sq[n - 1].s + (gap / 2 - b * 0.75);
+    if (spec.type === 'skin-web') {
+      buildSequence(n % 2 === 0 ? [...sq, closure] : sq, lo, hi);
+      return;
+    }
+    if (spec.type === 'chained') {
+      // one continuous chain: the two coil rows cross over at the seam (figure-eight)
+      const seq = buildSequence(sq, lo, hi);
+      for (let r = 0; r < 2; r++) {
+        const A = seq.endTerms[r];
+        const B = seq.startTerms[1 - r];
+        addBead(connector(A.p, A.d, B.p, mul(B.d, -1), 28), 'connector');
+      }
+      return;
+    }
+    const K = spec.count;
+    const shift = (n * spec.dphi) / (2 * Math.PI);
+    const shiftInt = Math.abs(shift - Math.round(shift)) < 1e-9;
+    // strand mapping after one round
+    let sigma: number[] | null = null;
+    if (spec.type === 'interleaved') {
+      if (shiftInt) sigma = Array.from({ length: K }, (_, i) => i);
+      else if (K % 2 === 0) sigma = Array.from({ length: K }, (_, i) => (i + K / 2) % K);
+    } else if (spec.type === 'linked' && shiftInt) sigma = Array.from({ length: K }, (_, i) => i);
+    if (!sigma) {
+      // seam with mismatched phase: connect by lateral rank across the seam gap
+      const seq = buildSequence(sq, lo, hi);
+      linkSeq(seq, seq);
+      return;
+    }
+    const full = [...sq, closure];
+    const phi = phaseFn(full);
+    const sA = full[0].s;
+    const sB = full[full.length - 1].s;
+    const m = Math.max(8, Math.ceil((sB - sA) / 0.25));
+    const strands: Vec[][] = [];
+    for (let i = 0; i < K; i++) {
+      const pts: Vec[] = [];
+      for (let q = 0; q <= m; q++) {
+        const s = sA + ((sB - sA) * q) / m;
+        pts.push(mapST(C, s, strandT(i, phi(s))));
+      }
+      strands.push(pts);
+    }
+    const seen = new Set<number>();
+    for (let i = 0; i < K; i++) {
+      if (seen.has(i)) continue;
+      const ring: Vec[] = [];
+      let x = i;
+      while (!seen.has(x)) {
+        seen.add(x);
+        const pts = strands[x];
+        ring.push(...(ring.length ? pts.slice(1) : pts));
+        x = sigma[x];
+      }
+      ring[ring.length - 1] = { ...ring[0] };
+      addBead(ring, 'strand', true);
+    }
+  }
+
+  /** Connect sequence A's end terminals to B's start terminals by lateral rank, around a corner if any. */
+  function linkSeq(A: BuiltSeq, B: BuiltSeq, corner?: { s: number; angle: number }) {
+    if (A.endTerms.length === 0 || B.startTerms.length === 0) return;
+    const ea = [...A.endTerms].sort((x, y) => x.t - y.t);
+    const sb = [...B.startTerms].sort((x, y) => x.t - y.t);
+    const n = Math.min(ea.length, sb.length);
+    for (let r = 0; r < n; r++) {
+      const x = ea[r];
+      const y = sb[r];
+      if (dist(x.p, y.p) < 1e-6) continue;
+      if (corner) addBead(cornerConnector(x, y, corner.s), 'connector');
+      else addBead(connector(x.p, x.d, y.p, mul(y.d, -1), 24), 'connector');
+    }
+  }
+
+  /** Connector around an authored corner through the corner's offset vertex. */
+  function cornerConnector(x: Term, y: Term, sc: number): Vec[] {
+    const L = C.length;
+    const sw = C.closed ? ((sc % L) + L) % L : sc;
+    const k = C.corners.reduce((best, c) => (Math.abs(c.s - sw) < Math.abs(best.s - sw) ? c : best), C.corners[0]);
+    const Pc = C.pts[k.i];
+    const d1 = norm(C.tanIn[k.i] ?? C.tan[Math.max(0, k.i - 1)]);
+    const d2 = norm(C.tan[k.i]);
+    const n1 = { x: -d1.y, y: d1.x };
+    const n2 = { x: -d2.y, y: d2.x };
+    const tm = (x.t + y.t) / 2;
+    const den = 1 + dot(n1, n2);
+    const outer = Math.sign(k.angle) * tm < 0;
+    let V: Vec;
+    if (outer && ch.joinAt(sc) === 'round') V = add(Pc, mul(norm(add(n1, n2)), Math.abs(tm) * Math.sign(tm)));
+    else V = add(Pc, mul(add(n1, n2), tm / Math.max(0.2, den)));
+    const dV = norm(add(d1, d2));
+    const h1 = dist(x.p, V) * 0.45;
+    const h2 = dist(V, y.p) * 0.45;
+    const c1 = cubic(x.p, add(x.p, mul(x.d, h1)), sub(V, mul(dV, h1)), V, 16);
+    const c2 = cubic(V, add(V, mul(dV, h2)), add(y.p, mul(y.d, h2)), y.p, 16);
+    return [...c1, ...c2.slice(1)];
+  }
+
+  function boundMotif(terms: Term[], g: BoundGeom) {
+    if (terms.length === 0) return;
+    const sorted = [...terms].sort((x, y) => x.t - y.t);
+    const n = sorted.length;
+    const bd = g.b;
+    if (bd.kind === 'junction') {
+      // outer terminals connect to the edge (spliced / connected across walls); inner capped
+      const outer: [Term, 'R' | 'L', number][] = [
+        [sorted[0], 'R', ch.center - spec.h],
+        [sorted[n - 1], 'L', ch.center + spec.h],
+      ];
+      if (n === 1) outer.pop();
+      for (const [tm, side, tLat] of outer) {
+        const E = edgePoint(g, tLat);
+        const pts = connector(tm.p, tm.d, E, g.out, 16);
+        const bead = addBead(pts, 'connector');
+        if (bead) registerTerminal(g, side, E, bead.id, 1);
+      }
+      capNested(sorted.slice(1, n - 1), g, 1, 'rounded');
+      return;
+    }
+    capNested(sorted, g, 0, sys.endStyle);
+  }
+
+  function capNested(sorted: Term[], g: BoundGeom, level0: number, outerStyle: EndStyle) {
+    const n = sorted.length;
+    for (let i = 0; i < Math.floor(n / 2); i++) {
+      const A = sorted[i];
+      const B = sorted[n - 1 - i];
+      const f = tipFrame(g, b / 2 + (level0 + i) * b);
+      addBead(capPair(A, B, f, i === 0 ? outerStyle : 'rounded', b), 'cap');
+    }
+    if (n % 2 === 1) {
+      const M = sorted[Math.floor(n / 2)];
+      const f = tipFrame(g, b / 2 + (level0 + Math.floor(n / 2)) * b);
+      addBead(ear(M, f, b, ch.center), 'cap');
+    }
+  }
+}
+
+interface CapPlan {
+  pairs: { a: number; c: number; level: number; flat?: boolean }[];
+  open: number[];
+  dangling: number[];
+}
+
+/**
+ * Lane end plan. Junction ends keep the two outer lanes open (spliced into the
+ * neighbour) and cap inner lanes concentrically. Free ends: serpentine pairs,
+ * with an outer frame at the start end for an even lane count, so Parallel
+ * Walls print as one continuous loop (or one open serpentine for odd counts).
+ */
+function capPlan(N: number, junction: boolean, endKind: 'A' | 'B'): CapPlan {
+  if (N <= 1) return { pairs: [], open: junction && N === 1 ? [0] : [], dangling: junction ? [] : [0] };
+  if (junction) {
+    // inner lanes capped concentrically inside the open outer pair
+    const pairs: CapPlan['pairs'] = [];
+    for (let i = 1; i < N - 1 - i; i++) pairs.push({ a: i, c: N - 1 - i, level: i });
+    const dangling = N % 2 === 1 && N >= 3 ? [(N - 1) / 2] : [];
+    return { pairs, open: [0, N - 1], dangling };
+  }
+  if (N === 2) return { pairs: [{ a: 0, c: 1, level: 0 }], open: [], dangling: [] };
+  const pairs: CapPlan['pairs'] = [];
+  const dangling: number[] = [];
+  if (endKind === 'A') {
+    for (let i = 0; i + 1 < N; i += 2) pairs.push({ a: i, c: i + 1, level: 0 });
+    if (N % 2 === 1) dangling.push(N - 1);
+  } else {
+    if (N % 2 === 0) {
+      pairs.push({ a: 0, c: N - 1, level: 0, flat: true });
+      for (let i = 1; i + 1 < N - 1; i += 2) pairs.push({ a: i, c: i + 1, level: 1 });
+    } else {
+      for (let i = 1; i + 1 < N; i += 2) pairs.push({ a: i, c: i + 1, level: 0 });
+      dangling.push(0);
+    }
+  }
+  return { pairs, open: [], dangling };
+}
+
+/** Extend or trim a polyline end so it terminates on the edge line through e1,e2. */
+export function fitEnd(pts: Vec[], atStart: boolean, e1: Vec, e2: Vec): Vec[] {
+  if (pts.length < 2) return pts;
+  const ed = sub(e2, e1);
+  if (Math.hypot(ed.x, ed.y) < 1e-9) return pts;
+  const arr = atStart ? [...pts] : [...pts].reverse();
+  const side = (q: Vec) => cross(ed, sub(q, e1));
+  const inSign = Math.sign(side(arr[arr.length - 1])) || 1;
+  // drop points beyond the edge
+  let k = 0;
+  while (k < arr.length - 1 && Math.sign(side(arr[k])) !== inSign && Math.abs(side(arr[k])) > 1e-9) k++;
+  if (k > 0) {
+    const X = lineIntersect(arr[k - 1], sub(arr[k], arr[k - 1]), e1, ed);
+    const rest = arr.slice(k);
+    const res = X ? [X.p, ...rest] : rest;
+    return atStart ? res : res.reverse();
+  }
+  // extend along the end direction to the edge
+  const d = sub(arr[0], arr[1]);
+  const X = lineIntersect(arr[0], d, e1, ed);
+  if (X && X.t > 1e-9 && X.t * Math.hypot(d.x, d.y) < 50) {
+    const res = [X.p, ...arr];
+    return atStart ? res : res.reverse();
+  }
+  return pts;
+}
