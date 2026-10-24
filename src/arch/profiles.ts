@@ -78,16 +78,13 @@ export function checkOpening(o: Opening, layerHeight: number, mat: Material, k =
     return { valid: true, maxStep, atZ, needsHeader: false, hint: 'Supported by an explicit header.' };
   }
   const valid = maxStep <= mat.maxOverhang + 1e-9;
-  let hint = '';
-  if (!valid) {
-    if (o.shape === 'rect') hint = `Flat top spans ${(o.width * k).toFixed(1)} in — add a header or use a Diamond/Lens/Arch shape.`;
-    else if (o.shape === 'arch')
-      hint = `Arch crown closes ${maxStep.toFixed(2)} in per side in one layer (limit ${mat.maxOverhang} in) — use a Lens/Diamond, a narrower opening, or a header.`;
-    if (k > 1.001) hint += ` (includes ×${k.toFixed(2)} for the curved host's outer face)`;
-    else
-      hint = `Jambs step ${maxStep.toFixed(2)} in per layer near z=${atZ.toFixed(1)} (limit ${mat.maxOverhang} in) — make it taller, narrower, or add a header.`;
-    if (k > 1.001) hint += ` Includes ×${k.toFixed(2)} for the curved host's outer face.`;
-  } else hint = `Self-supporting: max step ${maxStep.toFixed(2)} in ≤ ${mat.maxOverhang} in${k > 1.001 ? ` (outer face of the curved host)` : ''}.`;
+  const curved = k > 1.001 ? ` (includes ×${k.toFixed(2)} for the curved host's outer face)` : '';
+  let hint: string;
+  if (valid) hint = `Self-supporting: max step ${maxStep.toFixed(2)} in ≤ ${mat.maxOverhang} in${curved}.`;
+  else if (o.shape === 'rect') hint = `Flat top spans ${(o.width * k).toFixed(1)} in — add a header or use a Diamond/Lens/Arch shape.`;
+  else if (o.shape === 'arch')
+    hint = `Arch crown closes ${maxStep.toFixed(2)} in per side in one layer (limit ${mat.maxOverhang} in)${curved} — use a Lens/Diamond, a narrower opening, or a header.`;
+  else hint = `Jambs step ${maxStep.toFixed(2)} in per layer near z=${atZ.toFixed(1)} (limit ${mat.maxOverhang} in)${curved} — make it taller, narrower, or add a header.`;
   return { valid, maxStep, atZ, needsHeader: !valid && o.shape === 'rect', hint };
 }
 
