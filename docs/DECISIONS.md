@@ -52,3 +52,9 @@ Each entry: decision — rationale (source priority: requirements → acceptance
     suppresses final findings: e.g. an opening exactly at the overhang limit
     passes preliminary validation but the bead-level merge of a Hollow wall
     needs a closed jamb bar first and is reported.
+16. **Coherence over continuity at equivalent corners.** A closed room in a
+    2-strand Interleaved system can print as two interleaved loops (one travel)
+    because making it a single circuit would need one odd corner. The stated
+    priority order puts coherent equivalent situations above continuity.
+17. **Layer start = previous layer's end** (least travel). Multi-layer seam
+    optimization is deferred; a user routing start point overrides.

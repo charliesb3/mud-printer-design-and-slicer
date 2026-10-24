@@ -12,6 +12,7 @@ class SegIndex {
       for (let i = 0; i + 1 < b.pts.length; i++) {
         const a = b.pts[i];
         const c = b.pts[i + 1];
+        if (!(Math.abs(a.x) < 1e6 && Math.abs(a.y) < 1e6 && Math.abs(c.x) < 1e6 && Math.abs(c.y) < 1e6)) continue;
         const x0 = Math.floor(Math.min(a.x, c.x) / CELL);
         const x1 = Math.floor(Math.max(a.x, c.x) / CELL);
         const y0 = Math.floor(Math.min(a.y, c.y) / CELL);

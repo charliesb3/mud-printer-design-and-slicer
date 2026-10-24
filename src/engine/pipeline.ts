@@ -80,7 +80,8 @@ export function generate(p: Project, onProgress?: (done: number, total: number) 
     findings.push(...f);
     const trails = buildTrails(g.beads);
     const ord = orderTrails(trails, { start: seam, direction: p.routing.direction });
-    if (ord.firstPrint && !p.routing.start) seam = ord.firstPrint;
+    // the next layer starts where this one ended (least travel); a user start point overrides
+    if (!p.routing.start) seam = ord.end;
     const runs = ord.runs
       .filter((r, k) => !(k === 0 && r.kind === 'travel')) // inter-layer travel is added by the plan
       .map((r) => (r.kind === 'print' ? { ...r, pts: simplify(r.pts, ROUTE_TOL) } : r));

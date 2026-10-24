@@ -122,7 +122,8 @@ export function generateLayer(p: Project, arch: LayerArch, prev: LayerGenState |
       const dA = norm(sub(bt.pts[1], bt.pts[0]));
       const dB = norm(sub(bo.pts[1], bo.pts[0]));
       const X = lineIntersect(A, dA, B, dB);
-      if (X && X.t > 1e-6 && X.u > 1e-6) {
+      const span = dist(A, B);
+      if (X && X.t > 1e-6 && X.u > 1e-6 && X.t < 2 * span + 1 && X.u < 2 * span + 1) {
         const f = Math.min(X.t, X.u) * 0.45;
         const A2 = add(X.p, mul(norm(sub(A, X.p)), f));
         const B2 = add(X.p, mul(norm(sub(B, X.p)), f));

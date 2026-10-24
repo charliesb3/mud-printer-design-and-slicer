@@ -18,6 +18,7 @@ import { serializeProject, parseProject } from '../model/schema';
 import { newProject } from '../model/defaults';
 import { download, pickFile } from './files';
 import { stateName } from '../arch/states';
+import { stateTopology } from '../arch/layer';
 
 const STAGES: [Stage, string][] = [
   ['design', '1 Designer'],
@@ -30,7 +31,16 @@ const STAGES: [Stage, string][] = [
 export function App() {
   const s = useStore();
   useEffect(() => {
-    (window as any).__mud = { useStore, useSim, serializeProject, parseProject };
+    (window as any).__mud = {
+      useStore,
+      useSim,
+      serializeProject,
+      parseProject,
+      topology: (stateId: string) => {
+        const t = stateTopology(useStore.getState().project, stateId);
+        return { junctions: t.junctions.map((j) => ({ key: j.key, point: j.point })), crossings: t.crossings.map((c) => ({ key: c.key, point: c.point })) };
+      },
+    };
   }, []);
   const stage = s.stage;
   const viewOptions: [ViewMode, string][] = stage === 'design' ? [['plan', 'Plan']] : [['plan', 'Top'], ['3d', '3D'], ['elevation', 'Elevation']];

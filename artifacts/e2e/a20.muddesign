@@ -1,0 +1,346 @@
+{
+  "format": "mud-designer-project",
+  "version": 1,
+  "name": "A20 house",
+  "units": "in",
+  "machine": {
+    "envelopeX": 120,
+    "envelopeY": 120,
+    "grid": 12,
+    "liftZ": 18,
+    "printSpeed": 600,
+    "travelSpeed": 1200
+  },
+  "material": {
+    "beadWidth": 1,
+    "contactOverlap": 0.15,
+    "parallelOverlap": 0.2,
+    "maxOverhang": 0.4
+  },
+  "walls": [
+    {
+      "id": "w1",
+      "name": "w1",
+      "shape": {
+        "type": "path",
+        "nodes": [
+          {
+            "x": 10,
+            "y": 10
+          },
+          {
+            "x": 80,
+            "y": 10
+          }
+        ],
+        "closed": false
+      },
+      "kind": "thick",
+      "thickness": 10,
+      "alignment": "center",
+      "cornerStyle": "miter",
+      "systemId": "sys_skin-web",
+      "origin": "base"
+    },
+    {
+      "id": "w2",
+      "name": "w2",
+      "shape": {
+        "type": "path",
+        "nodes": [
+          {
+            "x": 80,
+            "y": 10
+          },
+          {
+            "x": 80,
+            "y": 60
+          }
+        ],
+        "closed": false
+      },
+      "kind": "thick",
+      "thickness": 10,
+      "alignment": "left",
+      "cornerStyle": "miter",
+      "systemId": "sys_parallel",
+      "origin": "base"
+    },
+    {
+      "id": "w3",
+      "name": "w3",
+      "shape": {
+        "type": "path",
+        "nodes": [
+          {
+            "x": 40,
+            "y": 10
+          },
+          {
+            "x": 40,
+            "y": 50
+          }
+        ],
+        "closed": false
+      },
+      "kind": "thin",
+      "thickness": 10,
+      "alignment": "center",
+      "cornerStyle": "miter",
+      "systemId": "sys_thin",
+      "origin": "base"
+    },
+    {
+      "id": "w4",
+      "name": "w4",
+      "shape": {
+        "type": "path",
+        "closed": false,
+        "nodes": [
+          {
+            "x": 10,
+            "y": 80,
+            "hout": {
+              "x": 20,
+              "y": 0
+            }
+          },
+          {
+            "x": 60,
+            "y": 100,
+            "hin": {
+              "x": -20,
+              "y": 0
+            }
+          }
+        ]
+      },
+      "kind": "thick",
+      "thickness": 10,
+      "alignment": "center",
+      "cornerStyle": "miter",
+      "systemId": "sys_linked",
+      "origin": "base"
+    },
+    {
+      "id": "w5",
+      "name": "w5",
+      "shape": {
+        "type": "circle",
+        "cx": 100,
+        "cy": 95,
+        "r": 15
+      },
+      "kind": "thick",
+      "thickness": 10,
+      "alignment": "center",
+      "cornerStyle": "miter",
+      "systemId": "sys_chained",
+      "origin": "base"
+    },
+    {
+      "id": "w6",
+      "name": "w6",
+      "shape": {
+        "type": "path",
+        "nodes": [
+          {
+            "x": 10,
+            "y": 40
+          },
+          {
+            "x": 30,
+            "y": 40
+          }
+        ],
+        "closed": false
+      },
+      "kind": "thick",
+      "thickness": 10,
+      "alignment": "center",
+      "cornerStyle": "miter",
+      "systemId": "sys_interleaved",
+      "origin": "v1"
+    }
+  ],
+  "variants": [
+    {
+      "id": "v1",
+      "name": "Upper",
+      "removed": [
+        "w3"
+      ]
+    }
+  ],
+  "openings": [
+    {
+      "id": "o1",
+      "hostId": "w1",
+      "s": 35,
+      "width": 12,
+      "sill": 2,
+      "height": 16,
+      "shape": "lens",
+      "header": false,
+      "transform": "plumb",
+      "stateId": null
+    },
+    {
+      "id": "o2",
+      "hostId": "w5",
+      "s": 30,
+      "width": 10,
+      "sill": 8,
+      "height": 10,
+      "shape": "rect",
+      "header": true,
+      "transform": "follow",
+      "stateId": "v1"
+    }
+  ],
+  "trims": [
+    {
+      "id": "t1",
+      "wallId": "w4",
+      "s0": 5,
+      "s1": 9,
+      "stateId": "v1"
+    }
+  ],
+  "junctions": {
+    "w1:end|w2:start": {
+      "treatment": "round"
+    }
+  },
+  "connectedCrossings": [],
+  "systems": [
+    {
+      "id": "sys_hollow",
+      "name": "Hollow",
+      "type": "hollow",
+      "webAngle": 45,
+      "pathCount": 2,
+      "wavelength": 0,
+      "endStyle": "rounded",
+      "variation": 0
+    },
+    {
+      "id": "sys_skin-web",
+      "name": "Skin + Web",
+      "type": "skin-web",
+      "webAngle": 45,
+      "pathCount": 2,
+      "wavelength": 0,
+      "endStyle": "rounded",
+      "variation": 0
+    },
+    {
+      "id": "sys_parallel",
+      "name": "Parallel Walls",
+      "type": "parallel",
+      "webAngle": 45,
+      "pathCount": 4,
+      "wavelength": 0,
+      "endStyle": "rounded",
+      "variation": 0
+    },
+    {
+      "id": "sys_interleaved",
+      "name": "Interleaved Waves",
+      "type": "interleaved",
+      "webAngle": 45,
+      "pathCount": 2,
+      "wavelength": 0,
+      "endStyle": "looped",
+      "variation": 0
+    },
+    {
+      "id": "sys_linked",
+      "name": "Linked Waves",
+      "type": "linked",
+      "webAngle": 45,
+      "pathCount": 2,
+      "wavelength": 0,
+      "endStyle": "looped",
+      "variation": 0
+    },
+    {
+      "id": "sys_chained",
+      "name": "Chained Loop",
+      "type": "chained",
+      "webAngle": 45,
+      "pathCount": 2,
+      "wavelength": 0,
+      "endStyle": "rounded",
+      "variation": 0
+    },
+    {
+      "id": "sys_thin",
+      "name": "THIN",
+      "type": "thin",
+      "webAngle": 45,
+      "pathCount": 2,
+      "wavelength": 0,
+      "endStyle": "rounded",
+      "variation": 0
+    }
+  ],
+  "defaultSystemId": "sys_hollow",
+  "assembly": {
+    "layerHeight": 0.5,
+    "scaleMode": "preserve-physical",
+    "center": {
+      "x": 60,
+      "y": 60
+    },
+    "sections": [
+      {
+        "id": "s1",
+        "name": "Ground",
+        "height": 12,
+        "stateId": "base",
+        "end": {
+          "dx": 0,
+          "dy": 0,
+          "rot": 0,
+          "scale": 1
+        }
+      },
+      {
+        "id": "s2",
+        "name": "Upper",
+        "height": 12,
+        "stateId": "v1",
+        "end": {
+          "dx": 1,
+          "dy": 0.5,
+          "rot": 2,
+          "scale": 0.98
+        }
+      }
+    ]
+  },
+  "topCuts": [
+    {
+      "id": "c1",
+      "name": "Gable",
+      "kind": "curved",
+      "wallIds": [
+        "w2"
+      ],
+      "x": 80,
+      "y": 35,
+      "angle": 90,
+      "z0": 24,
+      "slope": 0.2,
+      "stepLength": 12,
+      "stepHeight": 3,
+      "radius": 40
+    }
+  ],
+  "routing": {
+    "start": null,
+    "direction": "auto"
+  },
+  "savedAt": "2026-10-24T21:55:32.503Z"
+}

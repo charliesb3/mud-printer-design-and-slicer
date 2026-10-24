@@ -75,6 +75,11 @@ export function generateChain(ctx: GenCtx, ch: Chain): ChainOutput {
       if (!l || dist(l, q) > 1e-7) clean.push(q);
     }
     if (clean.length < 2) return null;
+    // defensive: construction never leaves the neighbourhood of its own chain
+    if (clean.some((q) => Math.abs(q.x) > 1e5 || Math.abs(q.y) > 1e5)) {
+      if (!ctx.notes.includes('Discarded a degenerate motif bead (internal guard).')) ctx.notes.push('Discarded a degenerate motif bead (internal guard).');
+      return null;
+    }
     const bead: Bead = { id: ctx.ids.bead++, pts: clean, closed, wallIds, systemId: sys.id, chainId: ch.id, role, attach };
     out.beads.push(bead);
     return bead;
@@ -473,7 +478,8 @@ export function generateChain(ctx: GenCtx, ch: Chain): ChainOutput {
       lim[seqs.length - 1].exactHi = isSquare(g1);
     }
 
-    const built = seqs.map((sq, i) => buildSequence(sq, lim[i].lo, lim[i].hi, !!lim[i].exactLo, !!lim[i].exactHi));
+    const cornerBefore = (i: number) => (i > 0 ? !!lim[i - 1].cornerAfter : iv.loop ? !!lim[seqs.length - 1].cornerAfter : false);
+    const built = seqs.map((sq, i) => buildSequence(sq, lim[i].lo, lim[i].hi, !!lim[i].exactLo, !!lim[i].exactHi, cornerBefore(i), !!lim[i].cornerAfter));
     // motifs
     const n = built.length;
     if (iv.loop) {
@@ -573,7 +579,7 @@ export function generateChain(ctx: GenCtx, ch: Chain): ChainOutput {
     return { p, d: norm(sub(q, p)), s: a.s, t: a.t, ds: (c.s - a.s) / L, dt: (c.t - a.t) / L, beadId, end };
   }
 
-  function buildSequence(sq: Anchor[], lo: number, hi: number, exactLo = false, exactHi = false): BuiltSeq {
+  function buildSequence(sq: Anchor[], lo: number, hi: number, exactLo = false, exactHi = false, flatLo = false, flatHi = false): BuiltSeq {
     const startTerms: Term[] = [];
     const endTerms: Term[] = [];
     if (spec.type === 'skin-web') {
@@ -675,8 +681,24 @@ export function generateChain(ctx: GenCtx, ch: Chain): ChainOutput {
     }
     const K = spec.count;
     const m = Math.max(1, Math.ceil((sB - sA) / 0.25));
+    // before a corner every strand eases to a host-aligned tangent (K ≥ 3 has no phase where all are flat)
+    const F = Math.min(spec.pitch / 2, (sB - sA) / 2);
+    const wave = (i: number, x: number) => strandT(i, phi(x));
+    const slope = (i: number, x: number) => (wave(i, x + 1e-4) - wave(i, x - 1e-4)) / 2e-4;
+    const ease = (i: number, x: number): number => {
+      const herm = (x0: number, x1: number, t0: number, m0: number, t1: number, m1: number) => {
+        const L = x1 - x0;
+        const u = (x - x0) / L;
+        const u2 = u * u;
+        const u3 = u2 * u;
+        return (2 * u3 - 3 * u2 + 1) * t0 + (u3 - 2 * u2 + u) * L * m0 + (-2 * u3 + 3 * u2) * t1 + (u3 - u2) * L * m1;
+      };
+      if (flatHi && F > 1e-6 && x > sB - F) return herm(sB - F, sB, wave(i, sB - F), slope(i, sB - F), wave(i, sB), 0);
+      if (flatLo && F > 1e-6 && x < sA + F) return herm(sA, sA + F, wave(i, sA), 0, wave(i, sA + F), slope(i, sA + F));
+      return wave(i, x);
+    };
     for (let i = 0; i < K; i++) {
-      const st = (x: number) => ({ s: x, t: strandT(i, phi(x)) });
+      const st = (x: number) => ({ s: x, t: ease(i, x) });
       let id = -1;
       if (sB - sA >= 1e-6) {
         const pts: Vec[] = [];
@@ -807,7 +829,9 @@ export function generateChain(ctx: GenCtx, ch: Chain): ChainOutput {
     const dA = x.d;
     const dB = mul(y.d, -1);
     const X = lineIntersect(x.p, dA, y.p, dB);
-    if (!(X && X.t > 1e-6 && X.u < -1e-6)) return connector(x.p, x.d, y.p, dB, 24);
+    const span = dist(x.p, y.p);
+    // only a genuine corner between the two tangents (nearly parallel tangents meet far away)
+    if (!(X && X.t > 1e-6 && X.u < -1e-6 && X.t < 2 * span + 1 && -X.u < 2 * span + 1)) return connector(x.p, x.d, y.p, dB, 24);
     const L = C.length;
     const sw = C.closed ? ((sc % L) + L) % L : sc;
     const k = C.corners.reduce((best, c) => (Math.abs(c.s - sw) < Math.abs(best.s - sw) ? c : best), C.corners[0]);

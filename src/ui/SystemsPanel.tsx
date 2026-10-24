@@ -3,6 +3,7 @@ import type { WallSystem, SystemType } from '../model/types';
 import { Num, Sel, Text, Group, Chip } from './widgets';
 import { defaultSystem, newId, SYSTEM_LABEL } from '../model/defaults';
 import { systemSpec } from '../construct/systems';
+import { DisplayGroup } from './DesignPanel';
 
 export function GenerateBar() {
   const s = useStore();
@@ -33,6 +34,7 @@ export function SystemsPanel() {
         <GenerateBar />
         <div className="hint">Editing architecture never runs final generation; results are marked stale until you regenerate.</div>
       </Group>
+      <DisplayGroup />
       <Group title="Wall Systems" testid="systems-list">
         {p.systems.map((sys) => {
           const users = p.walls.filter((w) => w.systemId === sys.id);
