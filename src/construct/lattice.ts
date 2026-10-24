@@ -32,6 +32,12 @@ export interface LatticeParams {
   loopLength?: number;
   /** count parity wanted for a first loop layout (strand closure) */
   loopParity?: 'even' | 'odd' | 'any';
+  /**
+   * The chain's natural lattice (its layout without openings/cuts/trims). New
+   * territory without ancestry takes its anchors from it, so separate pieces of
+   * a chain always belong to one lattice and merge seamlessly.
+   */
+  natural?: { s: number; j: number }[];
 }
 
 export interface LatticeResult {
@@ -54,7 +60,7 @@ function variationShift(v: number, pitch: number): number {
 }
 
 /** First-layer symmetric layout of an empty run. */
-function layoutRun(run: Run, pitch: number, variation: number, newId: () => number, j0: number): Anchor[] {
+export function layoutRun(run: Run, pitch: number, variation: number, newId: () => number, j0: number): Anchor[] {
   const len = run.b - run.a;
   if (len < -EPS) return [];
   const n = Math.floor(len / pitch + 1e-9) + 1;
@@ -93,8 +99,15 @@ export function updateLattice(prev: Anchor[], runs: Run[], P: LatticeParams): La
   runs.forEach((run) => {
     let inRun = alive.filter((a) => a.s >= run.a - EPS && a.s <= run.b + EPS);
     if (inRun.length === 0) {
-      // new territory with no deposited ancestry: first layout, phase from a neighbour run if any
       const neighbour = out[out.length - 1];
+      const nat = (P.natural ?? []).filter((a) => a.s >= run.a - EPS && a.s <= run.b + EPS);
+      if (nat.length) {
+        const laid = nat.map((a) => ({ id: P.newId(), s: a.s, j: a.j, born: true }));
+        laid.forEach((a) => born.push(a.id));
+        out.push(...laid);
+        return;
+      }
+      // new territory with no deposited ancestry: first layout, phase from a neighbour run if any
       const j0 = neighbour ? neighbour.j + Math.max(1, Math.round((run.a - neighbour.s) / pitch)) : 0;
       const laid = layoutRun(run, pitch, P.variation, P.newId, j0);
       laid.forEach((a) => born.push(a.id));
@@ -108,19 +121,36 @@ export function updateLattice(prev: Anchor[], runs: Run[], P: LatticeParams): La
       return ok;
     });
     if (inRun.length === 0) return;
-    // 2. fill interior gaps that opened (e.g. an opening closing above)
+    // 2. fill interior gaps (e.g. an opening closing above): each side grows into the exposed
+    //    territory toward the middle, so the remaining seam lands mid-gap
     const filled: Anchor[] = [inRun[0]];
     for (let i = 1; i < inRun.length; i++) {
       const cur = filled[filled.length - 1];
       const nxt = inRun[i];
-      let s = cur.s + pitch;
-      let j = cur.j + 1;
-      while (nxt.s - s >= pitch * 0.75 && j < nxt.j) {
-        const a = { id: P.newId(), s, j, born: true };
-        filled.push(a);
-        born.push(a.id);
-        s += pitch;
-        j += 1;
+      if (nxt.s - cur.s >= pitch * 1.75 && nxt.j - cur.j > 1) {
+        const mid = (cur.s + nxt.s) / 2;
+        const left: Anchor[] = [];
+        const right: Anchor[] = [];
+        let sl = cur.s + pitch;
+        let jl = cur.j + 1;
+        while (sl <= mid + 1e-9 && jl < nxt.j) {
+          left.push({ id: P.newId(), s: sl, j: jl, born: true });
+          sl += pitch;
+          jl += 1;
+        }
+        let sr = nxt.s - pitch;
+        let jr = nxt.j - 1;
+        const lastJ = left.length ? left[left.length - 1].j : cur.j;
+        const lastS = left.length ? left[left.length - 1].s : cur.s;
+        while (sr > mid + 1e-9 && jr > lastJ && sr - lastS >= pitch * 0.45) {
+          right.unshift({ id: P.newId(), s: sr, j: jr, born: true });
+          sr -= pitch;
+          jr -= 1;
+        }
+        for (const a of [...left, ...right]) {
+          filled.push(a);
+          born.push(a.id);
+        }
       }
       filled.push(nxt);
     }
@@ -187,6 +217,11 @@ function updateLoop(prev: Anchor[], P: LatticeParams): LatticeResult {
   const died: number[] = [];
   const born: number[] = [];
   const wrap = (s: number) => ((s % L) + L) % L;
+  if (prev.length === 0 && P.natural?.length) {
+    const anchors = P.natural.map((a) => ({ id: P.newId(), s: wrap(a.s), j: a.j, born: true }));
+    anchors.forEach((a) => born.push(a.id));
+    return { anchors, died, born };
+  }
   if (prev.length === 0) {
     let n = Math.max(2, Math.round(L / pitch));
     if (P.loopParity === 'even' && n % 2 === 1) n += L / pitch > n ? 1 : -1;
@@ -223,23 +258,43 @@ function updateLoop(prev: Anchor[], P: LatticeParams): LatticeResult {
       if (Math.abs(d) > dead) unwrapped[i].s += Math.max(-P.slip, Math.min(P.slip, d));
     }
     list = unwrapped;
-    // seam: gap between last and first (+L)
-    for (;;) {
-      const gap = list[0].s + L - list[list.length - 1].s;
-      if (gap < 0.5 * pitch && list.length > 2) {
-        // circumference shrank: the repeat at the seam dies
-        const dying = list.pop()!;
-        died.push(dying.id);
-        continue;
-      }
-      if (gap >= 2 * pitch) {
-        const l = list[list.length - 1];
-        const a = { id: P.newId(), s: l.s + pitch, j: l.j + 1, born: true };
+  } else list = unwrapByOrder(list, L);
+  // seam (where the phase order wraps): shrink → the repeat at the seam dies; a gap
+  // (circumference growth or a closed opening) fills from both sides toward its middle
+  for (;;) {
+    const gap = list[0].s + L - list[list.length - 1].s;
+    if (gap < 0.5 * pitch && list.length > 2) {
+      died.push(list.pop()!.id);
+      continue;
+    }
+    break;
+  }
+  {
+    const first = list[0];
+    const last = list[list.length - 1];
+    const gap = first.s + L - last.s;
+    if (gap >= 1.75 * pitch) {
+      const mid = last.s + gap / 2;
+      let s = last.s + pitch;
+      let j = last.j + 1;
+      while (s <= mid + 1e-9) {
+        const a = { id: P.newId(), s, j, born: true };
         list.push(a);
         born.push(a.id);
-        continue;
+        s += pitch;
+        j += 1;
       }
-      break;
+      const lastS = list[list.length - 1].s;
+      let sr = first.s + L - pitch;
+      let jr = first.j - 1;
+      const pre: Anchor[] = [];
+      while (sr > mid + 1e-9 && sr - lastS >= pitch * 0.45) {
+        pre.unshift({ id: P.newId(), s: sr - L, j: jr, born: true });
+        sr -= pitch;
+        jr -= 1;
+      }
+      pre.forEach((a) => born.push(a.id));
+      list = [...pre, ...list];
     }
     void step;
   }
@@ -253,6 +308,32 @@ function unwrapByOrder(list: Anchor[], L: number): Anchor[] {
   for (let i = 1; i < out.length; i++) {
     while (out[i].s < out[i - 1].s) out[i].s += L;
     while (out[i].s - out[i - 1].s > L) out[i].s -= L;
+  }
+  return out;
+}
+
+/** Natural lattice of a closed smooth loop (even/odd count, evenly spaced from the seam). */
+export function naturalLoop(L: number, pitch: number, variation: number, parity: 'even' | 'odd' | 'any'): { s: number; j: number }[] {
+  let n = Math.max(2, Math.round(L / pitch));
+  if (parity === 'even' && n % 2 === 1) n += L / pitch > n ? 1 : -1;
+  if (parity === 'odd' && n % 2 === 0) n += L / pitch > n ? 1 : -1;
+  n = Math.max(parity === 'odd' ? 3 : 2, n);
+  const step = L / n;
+  const shift = variationShift(variation, step);
+  const out: { s: number; j: number }[] = [];
+  for (let i = 0; i < n; i++) out.push({ s: (((i + 0.5) * step + shift) % L + L) % L, j: i });
+  return out;
+}
+
+/** Natural lattice over ordered spans (symmetric per span, phase chained across spans). */
+export function naturalSpans(spans: Run[], pitch: number, variation: number): { s: number; j: number }[] {
+  const out: { s: number; j: number }[] = [];
+  let id = 0;
+  for (const sp of spans) {
+    if (sp.b < sp.a) continue;
+    const prev = out[out.length - 1];
+    const j0 = prev ? prev.j + Math.max(1, Math.round((sp.a - prev.s) / pitch)) : 0;
+    for (const a of layoutRun(sp, pitch, variation, () => id++, j0)) out.push({ s: a.s, j: a.j });
   }
   return out;
 }

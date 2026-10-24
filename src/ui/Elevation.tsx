@@ -29,7 +29,18 @@ export function Elevation() {
         out.push({ i, L: 0, iv: [] });
         continue;
       }
-      out.push({ i, L: wl.world.length, iv: wl.intervals.map((x) => [x.s0 / wl.k, x.s1 / wl.k, x.b0?.kind ?? 'loop', x.b1?.kind ?? 'loop']) });
+      const Lr = wl.world.length / wl.k;
+      const iv: [number, number, string, string][] = [];
+      for (const x of wl.intervals) {
+        const a = x.s0 / wl.k;
+        const b = x.s1 / wl.k;
+        // closed hosts: an interval may wrap past the seam — draw both parts
+        if (b > Lr + 1e-9) {
+          iv.push([a, Lr, x.b0?.kind ?? 'loop', 'seam']);
+          iv.push([0, b - Lr, 'seam', x.b1?.kind ?? 'loop']);
+        } else iv.push([a, b, x.b0?.kind ?? 'loop', x.b1?.kind ?? 'loop']);
+      }
+      out.push({ i, L: wl.world.length, iv });
     }
     return out;
   }, [p, wallId]);
@@ -56,7 +67,7 @@ export function Elevation() {
       return;
     }
     const lh = project.assembly.layerHeight;
-    const maxL = Math.max(1, ...rows.map((r) => r.L), ...rows.flatMap((r) => r.iv.map((x) => x[1])));
+    const maxL = Math.max(1, ...rows.flatMap((r) => r.iv.map((x) => x[1])), ...rows.map((r) => r.L));
     const Ht = rows.length * lh;
     const sc = Math.min((W - 80) / maxL, (H - 70) / Ht);
     const X = (s: number) => 50 + s * sc;

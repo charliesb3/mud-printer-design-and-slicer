@@ -7,7 +7,7 @@ import { Vec, add, sub, mul, dot, norm, cross, lineIntersect, lerp, dist } from 
 import type { Bead, Terminal, Cell, BeadRole } from './types';
 import { systemSpec, SystemSpec } from './systems';
 import { mapST, tangentAt, cubic } from './mapping';
-import { updateLattice, Anchor, Run } from './lattice';
+import { updateLattice, Anchor, Run, naturalLoop, naturalSpans } from './lattice';
 import { capPairUV, earUV, connector, Term } from './motifs';
 import { defaultSystem } from '../model/defaults';
 
@@ -19,6 +19,8 @@ export interface MotifState {
   stub: number;
   /** square-jamb bar coverage (lateral t intervals) */
   cov?: [number, number][];
+  /** free end with decorative cap (exists since the ground); otherwise square */
+  deco?: boolean;
 }
 
 export interface GenCtx {
@@ -65,6 +67,8 @@ export function generateChain(ctx: GenCtx, ch: Chain): ChainOutput {
   for (const n of spec.notes) if (!ctx.notes.includes(n)) ctx.notes.push(n);
   const C = ch.curve;
   const out: ChainOutput = { beads: [], terminals: [], cells: [], anchors: [] };
+  const squareCache = new Map<string, boolean>();
+  let natCache: { loop: boolean; list: { s: number; j: number }[] } | null = null;
   const wallIds = ch.parts.map((q) => q.wallId);
 
   const addBead = (pts: Vec[], role: BeadRole, closed = false, attach?: Bead['attach']): Bead | null => {
@@ -181,7 +185,7 @@ export function generateChain(ctx: GenCtx, ch: Chain): ChainOutput {
     else if (ground || !prev) rho = ground ? target : Math.min(target, rate);
     else rho = prev.rho + Math.max(-rate, Math.min(rate, target - prev.rho));
     rho = Math.max(0, Math.min(rho, (0.5 * gap) / Math.max(1e-6, rOuter), 1));
-    ctx.motifs.set(key, { sRef: sw / ch.k, age: Math.min(age, 1e6), rho, stub: closed ? Infinity : stub });
+    ctx.motifs.set(key, { ...ctx.motifs.get(key), sRef: sw / ch.k, age: Math.min(age, 1e6), rho, stub: closed ? Infinity : stub });
     if (!closed && !ctx.notes.includes(`progressive:${w.wallId}`)) ctx.notes.push(`progressive:${w.wallId}`);
     return { stub, rho };
   }
@@ -345,6 +349,20 @@ export function generateChain(ctx: GenCtx, ch: Chain): ChainOutput {
       variation: sys.variation,
       newId: () => ctx.ids.cell++,
     };
+    const nat = naturalLattice();
+    // natural anchors expressed in a given coordinate window (closed chains wrap)
+    const natIn = (lo: number, hi: number) => {
+      const res: { s: number; j: number }[] = [];
+      // a natural loop's phase wraps at its seam: shifted copies continue the phase index
+      const n = nat.list.length;
+      for (const a of nat.list)
+        for (const sh of C.closed ? [-L, 0, L] : [0]) {
+          const x = a.s + sh;
+          const j = nat.loop ? a.j + Math.round(sh / L) * n : a.j;
+          if (x >= lo - 1e-9 && x <= hi + 1e-9) res.push({ s: x, j });
+        }
+      return res.sort((x, y) => x.s - y.s);
+    };
 
     let anchors: Anchor[];
     let cyclic = false;
@@ -352,7 +370,7 @@ export function generateChain(ctx: GenCtx, ch: Chain): ChainOutput {
     if (iv.loop && corners.length === 0) {
       const mine = prev.map((a) => ({ ...a, s: ((a.s % L) + L) % L }));
       const parity = spec.type === 'interleaved' && spec.count % 2 === 0 ? 'odd' : spec.type === 'chained' ? 'any' : 'even';
-      anchors = updateLattice(mine, [], { ...lat, loopLength: L, loopParity: parity }).anchors;
+      anchors = updateLattice(mine, [], { ...lat, loopLength: L, loopParity: parity, natural: nat.loop ? nat.list : undefined }).anchors;
       cyclic = true;
     } else if (iv.loop) {
       // closed chain with corners: runs between corners, unwrapped from the first corner
@@ -369,7 +387,7 @@ export function generateChain(ctx: GenCtx, ch: Chain): ChainOutput {
         if (s < base) s += L;
         return { ...a, s };
       });
-      anchors = updateLattice(mine, runs, lat).anchors;
+      anchors = updateLattice(mine, runs, { ...lat, natural: natIn(base, base + L) }).anchors;
     } else {
       const g0 = boundGeom(iv, 0);
       const g1 = boundGeom(iv, 1);
@@ -400,13 +418,26 @@ export function generateChain(ctx: GenCtx, ch: Chain): ChainOutput {
         return x;
       };
       const mine = prev.map((a) => ({ ...a, s: span(a.s) })).filter((a) => a.s >= iv.s0 - 1e-6 && a.s <= iv.s1 + 1e-6);
+      if (C.closed) {
+        // ancestry from a closed loop wraps its phase index at the loop seam; adjacent repeats
+        // across that seam are renumbered by the loop period (a symmetry of the strand set)
+        mine.sort((x, y) => x.s - y.s);
+        let off = 0;
+        for (let i = 1; i < mine.length; i++) {
+          const a = mine[i - 1];
+          const c = mine[i];
+          const j = c.j + off;
+          if (j < a.j && c.s - a.s < spec.pitch * 1.5) off += a.j + 1 - j;
+          c.j += off;
+        }
+      }
       if (runs.length === 0) {
         // too short for a repeat: a clean bounded piece (two lanes with caps)
         if (!ctx.notes.includes('short-piece')) ctx.notes.push('short-piece');
         if (spec.type !== 'skin-web') lanePart(iv, spec.h > 1e-6 ? [-spec.h, spec.h] : [0]);
         return;
       }
-      anchors = updateLattice(mine, runs, lat).anchors;
+      anchors = updateLattice(mine, runs, { ...lat, natural: natIn(iv.s0, iv.s1) }).anchors;
     }
 
     // persist cells (wall, reference u, phase)
@@ -434,8 +465,11 @@ export function generateChain(ctx: GenCtx, ch: Chain): ChainOutput {
       const w = cornerList.find((q) => q.s + L > x && q.s + L < y);
       return w ? { s: w.s + L, angle: w.angle } : undefined;
     };
+    const seamN = chainedSeamPeriod();
+    const atSeam = (x: Anchor, y: Anchor) => seamN > 0 && Math.floor(x.j / seamN) !== Math.floor(y.j / seamN);
     const breakBetween = (x: Anchor, y: Anchor) => {
       if (y.j - x.j < 1) return true;
+      if (atSeam(x, y)) return true;
       const step = (y.s - x.s) / (y.j - x.j);
       if (step < spec.pitch * 0.45 || step > spec.pitch * 2.2) return true;
       return !!cornerBetween(x.s, y.s);
@@ -482,17 +516,59 @@ export function generateChain(ctx: GenCtx, ch: Chain): ChainOutput {
     const built = seqs.map((sq, i) => buildSequence(sq, lim[i].lo, lim[i].hi, !!lim[i].exactLo, !!lim[i].exactHi, cornerBefore(i), !!lim[i].cornerAfter));
     // motifs
     const n = built.length;
+    const crossAfter = (i: number) => {
+      const a = seqs[i][seqs[i].length - 1];
+      const c = seqs[(i + 1) % seqs.length][0];
+      return atSeam(a, { ...c, j: c.j < a.j ? c.j + seamN * Math.ceil((a.j - c.j + 1) / Math.max(1, seamN)) : c.j });
+    };
     if (iv.loop) {
-      for (let i = 0; i < n; i++) linkSeq(built[i], built[(i + 1) % n], lim[i].cornerAfter);
+      for (let i = 0; i < n; i++) (crossAfter(i) ? crossover(built[i], built[(i + 1) % n]) : linkSeq(built[i], built[(i + 1) % n], lim[i].cornerAfter));
     } else {
       const g0 = boundGeom(iv, 0);
       const g1 = boundGeom(iv, 1);
       if (isSquare(g0)) barMotif(built[0].startTerms, g0, iv);
       else boundMotif(built[0].startTerms, g0);
-      for (let i = 0; i + 1 < n; i++) linkSeq(built[i], built[i + 1], lim[i].cornerAfter);
+      for (let i = 0; i + 1 < n; i++) (crossAfter(i) ? crossover(built[i], built[i + 1]) : linkSeq(built[i], built[i + 1], lim[i].cornerAfter));
       if (isSquare(g1)) barMotif(built[n - 1].endTerms, g1, iv);
       else boundMotif(built[n - 1].endTerms, g1);
     }
+  }
+
+  /**
+   * The chain's natural lattice for this layer: the layout it would have with no
+   * openings, cuts or trims (symmetric per span between corners and chain ends;
+   * an even/odd-count loop for a smooth closed chain).
+   */
+  function naturalLattice(): { loop: boolean; list: { s: number; j: number }[] } {
+    if (natCache) return natCache;
+    const L = C.length;
+    const corners = C.corners.filter((c) => Math.abs(c.angle) > MINOR_CORNER);
+    const zc = (ang: number) => (ch.width / 2) * Math.tan(Math.min(Math.abs(ang), 2.6) / 2) + b;
+    if (C.closed && corners.length === 0) {
+      const parity = spec.type === 'interleaved' && spec.count % 2 === 0 ? 'odd' : spec.type === 'chained' ? 'any' : 'even';
+      natCache = { loop: true, list: naturalLoop(L, spec.pitch, sys.variation, parity) };
+      return natCache;
+    }
+    const spans: Run[] = [];
+    if (C.closed) {
+      const base = corners[0].s;
+      for (let i = 0; i < corners.length; i++) {
+        const c0 = corners[i];
+        const c1 = corners[(i + 1) % corners.length];
+        const e = (i + 1 < corners.length ? c1.s : base + L) - zc(c1.angle);
+        spans.push({ a: c0.s + zc(c0.angle), b: e });
+      }
+    } else {
+      const ez = capDepth(sys.endStyle) + b / 2;
+      let a = ez;
+      for (const c of corners) {
+        spans.push({ a, b: c.s - zc(c.angle) });
+        a = c.s + zc(c.angle);
+      }
+      spans.push({ a, b: L - ez });
+    }
+    natCache = { loop: false, list: naturalSpans(spans, spec.pitch, sys.variation) };
+    return natCache;
   }
 
   function capDepth(style: EndStyle): number {
@@ -750,13 +826,17 @@ export function generateChain(ctx: GenCtx, ch: Chain): ChainOutput {
       return;
     }
     if (spec.type === 'chained') {
-      // one continuous chain: the two coil rows cross over at the seam (figure-eight)
-      const seq = buildSequence(sq, lo, hi);
-      for (let r = 0; r < 2; r++) {
-        const A = seq.endTerms[r];
-        const B = seq.startTerms[1 - r];
-        addBead(connector(A.p, A.d, B.p, mul(B.d, -1), 28), 'connector');
-      }
+      // one continuous chain: the two coil rows cross over at the stable natural seam
+      // (between repeats j ≡ N−1 and j ≡ 0 mod N), which survives openings and closures
+      const N = chainedSeamPeriod();
+      let k = 0;
+      if (N > 0) for (let i = 1; i < n; i++) if (Math.floor(sq[i - 1].j / N) !== Math.floor(sq[i].j / N)) k = i;
+      const rot = [...sq.slice(k), ...sq.slice(0, k).map((a) => ({ ...a, s: a.s + L, j: a.j + n }))];
+      const g2 = rot[0].s + L - rot[n - 1].s;
+      const lo2 = rot[0].s - (g2 / 2 - b * 0.75);
+      const hi2 = rot[n - 1].s + (g2 / 2 - b * 0.75);
+      const seq = buildSequence(rot, lo2, hi2);
+      crossover(seq, seq);
       return;
     }
     const K = spec.count;
@@ -801,6 +881,25 @@ export function generateChain(ctx: GenCtx, ch: Chain): ChainOutput {
       }
       ring[ring.length - 1] = { ...ring[0] };
       addBead(ring, 'strand', true);
+    }
+  }
+
+  /** Chained rings: the period of the natural seam (0 when not a smooth closed chain). */
+  function chainedSeamPeriod(): number {
+    if (spec.type !== 'chained' || !C.closed) return 0;
+    const nat = naturalLattice();
+    return nat.loop ? nat.list.length : 0;
+  }
+
+  /** Figure-eight crossover: row r's end continues into the other row's start. */
+  function crossover(A: BuiltSeq, B: BuiltSeq) {
+    const ea = [...A.endTerms].sort((x, y) => x.t - y.t);
+    const sb = [...B.startTerms].sort((x, y) => x.t - y.t);
+    const m = Math.min(ea.length, sb.length);
+    for (let r = 0; r < m; r++) {
+      const x = ea[r];
+      const y = sb[m - 1 - r];
+      addBead(connector(x.p, x.d, y.p, mul(y.d, -1), 28), 'connector');
     }
   }
 
@@ -853,7 +952,21 @@ export function generateChain(ctx: GenCtx, ch: Chain): ChainOutput {
    * motif to jump; decorative caps are kept for static free ends.
    */
   function isSquare(g: BoundGeom): boolean {
-    return g.b.kind === 'jamb' || g.b.kind === 'cut' || g.b.kind === 'trim' || (g.b.kind === 'free' && ctx.movingEnds);
+    if (g.b.kind === 'jamb' || g.b.kind === 'cut' || g.b.kind === 'trim') return true;
+    if (g.b.kind !== 'free') return false;
+    if (ctx.movingEnds) return true;
+    // a free end keeps the decorative vocabulary only if it has existed since the ground;
+    // an end that appears above existing construction (e.g. a junction lost) is square
+    const w = chainToWall(ch, g.start ? g.s + 1e-6 : g.s - 1e-6);
+    const part = ch.parts.find((q) => q.wallId === w.wallId)!;
+    const key = `${w.wallId}|${g.start !== part.reversed ? 'a' : 'b'}|${g.b.kind}|${g.b.id ?? ''}`;
+    const hit = squareCache.get(key);
+    if (hit !== undefined) return hit;
+    const prev = ctx.prevMotifs.get(key);
+    const deco = ctx.arch.index === 0 ? true : !!prev?.deco;
+    squareCache.set(key, !deco);
+    if (deco) ctx.motifs.set(key, { ...(ctx.motifs.get(key) ?? { sRef: w.s / ch.k, age: 0, rho: 0, stub: Infinity }), deco: true });
+    return !deco;
   }
 
   /**

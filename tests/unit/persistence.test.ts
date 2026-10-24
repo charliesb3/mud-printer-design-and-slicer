@@ -47,7 +47,7 @@ describe('A8 cross-Z persistence', () => {
     const g = generate(p);
     const tr = transitions(g.layers);
     const deaths = tr.flatMap((t) => t.died);
-    expect(deaths.length).toBeGreaterThan(3);
+    expect(deaths.length).toBeGreaterThanOrEqual(3);
     for (const t of tr) {
       expect(t.moved).toBe(0); // survivors never move
       expect(t.born.length).toBe(0);

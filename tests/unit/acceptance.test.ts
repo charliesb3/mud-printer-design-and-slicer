@@ -421,3 +421,28 @@ describe('A8 physical transitions in every Wall System', () => {
     });
   }
 });
+
+describe('Openings merge seamlessly (chain-aligned lattice)', () => {
+  for (const sys of SYSTEMS) {
+    it(`${sys}: headed rectangular opening from the ground closes without findings`, () => {
+      const p = project();
+      p.material.maxOverhang = 0.4;
+      p.assembly.sections[0].height = 32;
+      const w = addWall(p, line(8, 112, 8, 8), { systemId: `sys_${sys}` });
+      p.openings.push(makeOpening(w.id, 50, { shape: 'rect', width: 24, sill: 0, height: 30, header: true }));
+      expect(generate(p).findings.length).toBe(0);
+    });
+  }
+  for (const sys of ['hollow', 'interleaved', 'linked', 'chained'] as const) {
+    it(`${sys}: diamond opening in a closed ring opens and closes without findings`, () => {
+      const p = project();
+      p.material.maxOverhang = 0.5;
+      p.assembly.sections[0].height = 30;
+      const w = addWall(p, { type: 'circle', cx: 60, cy: 60, r: 35 }, { systemId: `sys_${sys}` });
+      p.openings.push(makeOpening(w.id, 40, { shape: 'diamond', width: 12, sill: 3, height: 22 }));
+      const g = generate(p);
+      expect(g.findings.length).toBe(0);
+      expect(worstEscape(p, g.layers.filter((_, i) => i % 5 === 0)).d).toBeLessThan(0.1);
+    });
+  }
+});

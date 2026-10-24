@@ -6,6 +6,7 @@ import type { Bead, SupportFinding } from '../construct/types';
 import { buildTrails, orderTrails, simplify, Run } from '../route/route';
 import { envelopePieces, prelimSupport, PrelimFinding, EnvPiece, pointInRings } from '../arch/envelope';
 import { validateOpening } from '../arch/openingCheck';
+import { openingHalfWidth } from '../arch/profiles';
 import { constructionHash } from './hash';
 import type { Vec } from '../geom/vec';
 import { mapST } from '../construct/mapping';
@@ -35,14 +36,20 @@ export interface GenerationResult {
 
 export const ROUTE_TOL = 0.004;
 
-/** Header support zones at the first layer above each headed opening's top. */
+/**
+ * Header support zones. An explicit header (lintel) is placed where the opening
+ * stops self-supporting — the first layer whose jamb step exceeds Maximum
+ * Overhang (for a flat top: the top itself) — and supports the opening span
+ * from there to just above the opening's top.
+ */
 function headerZones(p: Project, arch: LayerArch): Vec[][][] {
   const zones: Vec[][][] = [];
   const lh = p.assembly.layerHeight;
   for (const o of p.openings) {
     if (!o.header) continue;
     const top = o.sill + o.height;
-    if (!(arch.zBottom >= top - lh * 0.5 - 1e-9 && arch.zBottom < top + lh * 1.5)) continue;
+    const zh = headerStart(p, o);
+    if (!(arch.zTop > zh - 1e-9 && arch.zBottom < top + lh * 1.5)) continue;
     const wl = arch.walls.get(o.hostId);
     if (!wl) continue;
     const half = (o.width * wl.k) / 2 + p.material.beadWidth;
@@ -57,6 +64,19 @@ function headerZones(p: Project, arch: LayerArch): Vec[][][] {
   }
   void frameAt;
   return zones;
+}
+
+/** Height where a headed opening stops self-supporting (header bearing level). */
+function headerStart(p: Project, o: Project['openings'][number]): number {
+  const lh = p.assembly.layerHeight;
+  const top = o.sill + o.height;
+  let prev = 0;
+  for (let z = o.sill + lh / 2; z < top + lh; z += lh) {
+    const hw = openingHalfWidth(o, z - o.sill) ?? 0;
+    if (prev - hw > p.material.maxOverhang + 1e-9) return z - lh / 2;
+    prev = hw;
+  }
+  return top;
 }
 
 export function generate(p: Project, onProgress?: (done: number, total: number) => void): GenerationResult {
