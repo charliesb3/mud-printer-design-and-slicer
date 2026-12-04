@@ -1,0 +1,58 @@
+#!/bin/bash
+# mudpi-push: copy the edited printer interface TO the Pi and restart it.
+#
+# Installed as a fixed copy in ~/.local/bin (a folder Claude's sandbox cannot
+# write to) and allowed to run outside the sandbox. Takes no arguments.
+#
+# What it can change on the Pi: files in pi-interface/ only, then restart the
+# "mudprinter" service. It never deletes files on the Pi, and never touches
+# the Pi's settings (.env), its virtualenv, uploaded jobs or logs.
+#
+# Safety: it refuses unless the printer reports it is NOT printing (no job
+# running / held / waiting at a lift, GRBL not moving). If the printer can't
+# be asked, it refuses too: restart it by hand in that case.
+set -euo pipefail
+[ $# -eq 0 ] || { echo "mudpi-push takes no arguments." >&2; exit 2; }
+
+PI="pi@192.168.1.144"
+URL="http://192.168.1.144:8000/api/state"
+LOCAL="$HOME/projects/mudprinter-pi/pi-interface/"
+REMOTE="/home/pi/mudprintersoftware/pi-interface/"
+SSH="ssh -o BatchMode=yes -o ConnectTimeout=8"
+
+[ -d "$LOCAL/app" ] || { echo "No $LOCAL/app here: run mudpi-pull first." >&2; exit 1; }
+
+# 1. Is the printer idle?
+STATE=$(curl -s --max-time 5 "$URL") || { echo "REFUSED: can't reach the printer at $URL." >&2; exit 1; }
+VERDICT=$(printf '%s' "$STATE" | /usr/bin/python3 -I -c '
+import json, sys
+try:
+    s = json.load(sys.stdin)
+except Exception:
+    print("REFUSED: the printer did not answer with its state."); sys.exit()
+job = (s.get("job") or {}).get("state")
+grbl = s.get("grbl_state")
+if job in ("running", "held", "awaiting_reposition"):
+    print(f"REFUSED: a job is {job}.")
+elif grbl in ("Run", "Jog", "Home"):
+    print(f"REFUSED: the machine is moving ({grbl}).")
+else:
+    j = job or "none"
+    print(f"OK (job: {j}, GRBL: {grbl})")
+')
+echo "$VERDICT"
+case "$VERDICT" in OK*) ;; *) exit 1 ;; esac
+
+# 2. Copy the code (no deletes; settings, venv, jobs and logs stay as they are).
+echo "Copying $LOCAL -> $PI:$REMOTE"
+rsync -a -e "$SSH" \
+  --exclude .env --exclude .venv --exclude __pycache__ --exclude '*.pyc' \
+  --exclude /jobs --exclude '*.log' --exclude '*.pid' \
+  "$LOCAL" "$PI:$REMOTE"
+
+# 3. Restart the printer software.
+echo "Restarting the printer software..."
+$SSH "$PI" sudo -n systemctl restart mudprinter
+sleep 4
+$SSH "$PI" systemctl is-active mudprinter && echo "Printer software is running again." \
+  || { echo "WARNING: the printer software did not come back up." >&2; exit 1; }

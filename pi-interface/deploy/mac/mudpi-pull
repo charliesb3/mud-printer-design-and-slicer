@@ -1,0 +1,21 @@
+#!/bin/bash
+# mudpi-pull: copy the printer software FROM the Pi to this Mac.
+# Only reads from the Pi; changes nothing on it.
+#
+# Installed as a fixed copy in ~/.local/bin (a folder Claude's sandbox cannot
+# write to) and allowed to run outside the sandbox. Takes no arguments, so it
+# can only ever do this one thing.
+set -euo pipefail
+[ $# -eq 0 ] || { echo "mudpi-pull takes no arguments." >&2; exit 2; }
+
+PI="pi@192.168.1.144"
+REMOTE="/home/pi/mudprintersoftware/"
+LOCAL="$HOME/projects/mudprinter-pi/"
+SSH="ssh -o BatchMode=yes -o ConnectTimeout=8"
+
+mkdir -p "$LOCAL"
+echo "Copying $PI:$REMOTE -> $LOCAL"
+rsync -a -e "$SSH" \
+  --exclude .venv --exclude __pycache__ --exclude '*.pyc' --exclude node_modules \
+  "$PI:$REMOTE" "$LOCAL"
+echo "Done."
