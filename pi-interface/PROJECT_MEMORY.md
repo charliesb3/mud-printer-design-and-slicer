@@ -664,12 +664,25 @@ on the Pi" below):**
 - First real job uploaded that day: `ring-bed.mudjob` (round raised bed,
   2 lifts, manual 16 in frame raise between them; job library is
   `~/projects/Mud Jobs/`, outside this repo).
-- Z: automatic Z within prints is still future work (Z manual at every lift
-  pause). Manual Z from the remote / screen is implemented but stays
-  disabled (`Z_PWM_DUTY=0`) until the MD13S PWM pull-down is fitted and
-  measured — nothing records that being done; operator to check whether the
-  on-screen Z buttons move the actuator. REMOTE STOP is wired (software stop
-  only; the mushroom E-stop is the safety stop).
+- **The Pi runs a NEWER pi-interface than any copy in this repo or on
+  GitHub (any branch)** — seen in operator screenshots 2026-12-04: a Z mode
+  selector ("Manual (default)"), Z origin / Estimated Z / Next layer target /
+  "Calibration: not calibrated", a Z PWM speed slider that persists across
+  restarts, a jog speed slider (in/s). That code exists only on the Pi:
+  copy it back into this repo before building on it.
+- Z: manual Z from the remote and the screen is enabled on the Pi and moves
+  the actuator (operator, 2026-12-04). Whether the MD13S PWM pull-down was
+  fitted is still unrecorded. Automatic Z within prints is still future
+  work. Z time trial 2026-12-04 at 75 % PWM, empty hose: UP 0.267 in/s,
+  DOWN 0.317 in/s (`../CONTROL_BOX_HARDWARE.md` → Z axis). Operator's
+  target layer rise: 1.5 in (expects actual layers to come out thinner once
+  the hose is loaded). REMOTE STOP is wired (software stop only; the
+  mushroom E-stop is the safety stop).
+- Origin: jobs use positive X / Y from the origin, so the origin is the
+  corner reached by jogging X− and Y−. Which physical corner of the frame
+  that is was not yet recorded (2026-12-04).
+- Startup state seen 2026-12-04: GRBL in `Hold:0` with a READY job, which
+  greys out jog / Set origin (they need Idle); RESUME clears it.
 - Which acceptance-test steps have actually been passed on hardware is not
   recorded — record them here as they are confirmed.
 

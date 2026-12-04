@@ -126,6 +126,7 @@ step (STEP) input and **DIR+** the direction input.
 | Driver | Cytron MD13S (wired), 12 V motor power from the 12 V PSU; motor outputs → the actuator |
 | Control | Pi 3.3 V GPIO, wired **directly** (not via the Uno): MD13S **PWM ← Pi physical 12 / GPIO18**, MD13S **DIR ← Pi physical 16 / GPIO23**, MD13S **GND → Pi signal-ground bus**; MD13S **5 V control-header pin: UNUSED — DO NOT CONNECT** |
 | Command path | UI or remote → Pi software → GPIO18 / GPIO23 → MD13S → actuator; the Pi is the only command source |
+| Measured speed (2026-12-04, operator time trial, 75 % PWM, empty hose) | **UP 8 in / 30 s = 0.267 in/s (3.75 s per in)**; **DOWN 9.5 in / 30 s = 0.317 in/s (3.16 s per in)**. Open-loop timing only; expected slower UP once the hose is full of mud (may need more duty). Re-measure loaded. |
 | End of travel | actuator's internal end-of-travel protection only |
 | Limits / homing / position feedback | **deferred** — none in the new architecture yet |
 
