@@ -21,3 +21,5 @@ venv/
 
 # this controller's machine profile (local configuration, not source)
 machine_profile.json
+local-server.log
+.local-server.pid
