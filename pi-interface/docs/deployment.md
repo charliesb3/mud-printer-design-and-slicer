@@ -98,7 +98,9 @@ Run once by hand:
 
 Expected log lines: `GPIO ready (LGPIOFactory): Z PWM GPIO18 … at STOP`,
 `Hardware backend: gpio (manual Z DISABLED: Z_PWM_DUTY not set)`. Open
-`http://mudprinter.local:8000` from a laptop; the interface loads and shows
+`http://mudprinter.local:8000` from a laptop — or the Pi's IP if `.local`
+doesn't resolve (2026-12-04 on the Dirtworks Wi-Fi: `http://192.168.1.144:8000`;
+the IP is shown on the Pi's screen and can change); the interface loads and shows
 the GRBL state (or Disconnected). Stop with Ctrl-C (Z is driven to STOP on
 exit).
 

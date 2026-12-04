@@ -650,9 +650,32 @@ capture tool, deploy/ files, rewritten deployment / capture / acceptance
 docs. 346 tests pass. Exercised in-process with the mock backend (UI Z
 dead-man stop over a real WebSocket); UI not yet visually reviewed.
 
+**On the machine, 2026-12-04 (operator report; supersedes "nothing has run
+on the Pi" below):**
+- The Pi is deployed and running pi-interface with the Arduino attached.
+  It joins the **Dirtworks** Wi-Fi (no access point of its own yet).
+- **Address: `http://192.168.1.144:8000`** — the IP the Pi's screen shows
+  for the Dirtworks Wi-Fi. `mudprinter.local` did NOT connect from the Mac
+  that day; the operator's Mac launcher (`~/projects/Open Mud Printer.command`,
+  outside this repo) now uses the IP. The IP is assigned by the router and
+  may change: if the page won't load, read the IP off the Pi's screen again
+  (or reserve it in the router).
+- The Mac must be on the same Wi-Fi as the Pi.
+- First real job uploaded that day: `ring-bed.mudjob` (round raised bed,
+  2 lifts, manual 16 in frame raise between them; job library is
+  `~/projects/Mud Jobs/`, outside this repo).
+- Z: automatic Z within prints is still future work (Z manual at every lift
+  pause). Manual Z from the remote / screen is implemented but stays
+  disabled (`Z_PWM_DUTY=0`) until the MD13S PWM pull-down is fitted and
+  measured — nothing records that being done; operator to check whether the
+  on-screen Z buttons move the actuator. REMOTE STOP is wired (software stop
+  only; the mushroom E-stop is the safety stop).
+- Which acceptance-test steps have actually been passed on hardware is not
+  recorded — record them here as they are confirmed.
+
 **Not yet complete:**
-- Physical commissioning (docs/acceptance-test.md steps 1–10) — nothing
-  has run on the Pi or touched the hardware
+- Physical commissioning (docs/acceptance-test.md steps 1–10) — see the
+  2026-12-04 note above; completed steps not yet recorded
 - MD13S PWM pull-down: value not derivable from the spec — COMMISSIONING
   BLOCKER for Z (deployment.md §7)
 - Jog speed validation on the physical machine

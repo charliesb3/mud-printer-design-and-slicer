@@ -158,6 +158,9 @@ Implementation consequences (for coding agents):
     is accepted only when measured per `pi-interface/docs/acceptance-test.md`
     step 5 (actuator disconnected: < 0.5 V unpowered / booting / service
     stopped; ≥ 3 V commanded). Record the fitted value here.
+    *(2026-12-04: still not recorded as fitted; Pi now deployed and
+    running jobs with Z manual — see `pi-interface/PROJECT_MEMORY.md` →
+    Current State.)*
   - boot: `gpio=18=op,dl` / `gpio=23=op,dl` in `/boot/firmware/config.txt`
     (firmware drives the lines LOW from early boot); before that the SoC
     default pull-down on GPIO18 + the external pull-down.
