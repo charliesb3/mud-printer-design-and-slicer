@@ -215,11 +215,17 @@ function getHandles(path) {
         { key: 'end',   wx: path.end[0],   wy: path.end[1],   shape: 'point' },
       ];
     case 'QuadBezierPath':
+    case 'CubicBezierPath': {
+      // both Bézier handles (an older quadratic shows its exact cubic ones;
+      // dragging one elevates it — _curveToCubic)
+      const [, c1, c2] = _curveCubic(path);
       return [
-        { key: 'start',   wx: path.start[0],   wy: path.start[1],   shape: 'point' },
-        { key: 'end',     wx: path.end[0],     wy: path.end[1],     shape: 'point' },
-        { key: 'control', wx: path.control[0], wy: path.control[1], shape: 'square' },
+        { key: 'start',    wx: path.start[0], wy: path.start[1], shape: 'point' },
+        { key: 'end',      wx: path.end[0],   wy: path.end[1],   shape: 'point' },
+        { key: 'control1', wx: c1[0],         wy: c1[1],         shape: 'square' },
+        { key: 'control2', wx: c2[0],         wy: c2[1],         shape: 'square' },
       ];
+    }
     case 'RectanglePath':
       return _rectCorners(path).map((q, i) => (
         { key: ['tl', 'tr', 'br', 'bl'][i], wx: q[0], wy: q[1], shape: 'square' }));
@@ -258,6 +264,12 @@ function applyHandleDrag(path, handleKey, wx, wy, orig) {
       if (handleKey === 'start')   { path.start   = [wx, wy]; }
       if (handleKey === 'end')     { path.end     = [wx, wy]; }
       if (handleKey === 'control') { path.control = [wx, wy]; }
+      break;
+    case 'CubicBezierPath':                  // each handle independent: the ends stay put
+      if (handleKey === 'start')    { path.start    = [wx, wy]; }
+      if (handleKey === 'end')      { path.end      = [wx, wy]; }
+      if (handleKey === 'control1') { path.control1 = [wx, wy]; }
+      if (handleKey === 'control2') { path.control2 = [wx, wy]; }
       break;
     case 'RectanglePath': {
       // A rotated rectangle is resized in its own frame; the opposite
@@ -323,6 +335,8 @@ function capturePathState(path) {
   if (path.start)   s.start   = [...path.start];
   if (path.end)     s.end     = [...path.end];
   if (path.control) s.control = [...path.control];
+  if (path.control1) s.control1 = [...path.control1];
+  if (path.control2) s.control2 = [...path.control2];
   if (path.control_points) s.control_points = path.control_points.map(p => [...p]);
   if (path.points) s.points = path.points.map(p => [...p]);
   return s;
@@ -342,6 +356,12 @@ function applyBodyDrag(path, dx, dy, orig) {
       path.start   = [orig.start[0]   + dx, orig.start[1]   + dy];
       path.end     = [orig.end[0]     + dx, orig.end[1]     + dy];
       path.control = [orig.control[0] + dx, orig.control[1] + dy];
+      break;
+    case 'CubicBezierPath':
+      path.start    = [orig.start[0]    + dx, orig.start[1]    + dy];
+      path.end      = [orig.end[0]      + dx, orig.end[1]      + dy];
+      path.control1 = [orig.control1[0] + dx, orig.control1[1] + dy];
+      path.control2 = [orig.control2[0] + dx, orig.control2[1] + dy];
       break;
     case 'RectanglePath':
       path.x = orig.x + dx; path.y = orig.y + dy; break;
@@ -368,9 +388,11 @@ function syncPropPanel(path) {
       Object.assign(fields, { x0: path.start[0], y0: path.start[1],
                                x1: path.end[0],   y1: path.end[1] }); break;
     case 'QuadBezierPath':
-      Object.assign(fields, { x0: path.start[0],   y0: path.start[1],
-                               x1: path.end[0],     y1: path.end[1],
-                               bx: path.control[0], by: path.control[1] }); break;
+    case 'CubicBezierPath': {
+      const [, c1, c2] = _curveCubic(path);
+      Object.assign(fields, { x0: path.start[0], y0: path.start[1], x1: path.end[0], y1: path.end[1],
+                               c1x: c1[0], c1y: c1[1], c2x: c2[0], c2y: c2[1] }); break;
+    }
     case 'RectanglePath':
       Object.assign(fields, { x: path.x, y: path.y, w: path.w, h: path.h }); break;
   }
@@ -847,17 +869,23 @@ function drawEffectivePaths() {
       continue;
     }
 
-    if (p.type === 'QuadBezierPath') {
+    if (p.type === 'QuadBezierPath' || p.type === 'CubicBezierPath') {
       // Render as a true bezier curve for smooth appearance
       const [x0, y0] = worldToCanvas(p.start[0], p.start[1]);
-      const [xc, yc] = worldToCanvas(p.control[0], p.control[1]);
       const [x2, y2] = worldToCanvas(p.end[0], p.end[1]);
       ctx.save();
       ctx.strokeStyle = color;
       ctx.lineWidth = width;
       ctx.beginPath();
       ctx.moveTo(x0, y0);
-      ctx.quadraticCurveTo(xc, yc, x2, y2);
+      if (p.type === 'QuadBezierPath') {
+        const [xc, yc] = worldToCanvas(p.control[0], p.control[1]);
+        ctx.quadraticCurveTo(xc, yc, x2, y2);
+      } else {
+        const [a1, b1] = worldToCanvas(p.control1[0], p.control1[1]);
+        const [a2, b2] = worldToCanvas(p.control2[0], p.control2[1]);
+        ctx.bezierCurveTo(a1, b1, a2, b2, x2, y2);
+      }
       ctx.stroke();
       ctx.restore();
       drawDot(x0, y0, 3, '#666');
@@ -1394,15 +1422,18 @@ function drawHandles(pid) {
     ctx.setLineDash([]);
     ctx.restore();
   }
-  if (path.type === 'QuadBezierPath') {
-    const [sx, sy] = worldToCanvas(path.start[0],   path.start[1]);
-    const [ex, ey] = worldToCanvas(path.end[0],     path.end[1]);
-    const [bx, by] = worldToCanvas(path.control[0], path.control[1]);
+  if (path.type === 'QuadBezierPath' || path.type === 'CubicBezierPath') {
+    // endpoint → thin guide → its control handle (selected only)
+    const [, c1, c2] = _curveCubic(path);
+    const [sx, sy] = worldToCanvas(path.start[0], path.start[1]);
+    const [ex, ey] = worldToCanvas(path.end[0],   path.end[1]);
+    const [ax, ay] = worldToCanvas(c1[0], c1[1]);
+    const [bx, by] = worldToCanvas(c2[0], c2[1]);
     ctx.save();
     ctx.strokeStyle = 'rgba(74,158,255,0.35)';
     ctx.lineWidth = 1;
     ctx.setLineDash([3, 3]);
-    ctx.beginPath(); ctx.moveTo(sx, sy); ctx.lineTo(bx, by); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(sx, sy); ctx.lineTo(ax, ay); ctx.stroke();
     ctx.beginPath(); ctx.moveTo(ex, ey); ctx.lineTo(bx, by); ctx.stroke();
     ctx.setLineDash([]);
     ctx.restore();
@@ -1640,7 +1671,8 @@ const SNAP_GUIDE_COLOR = '#8fb3d9';
 
 // Handles that are path ENDS (or any drawn-path point) may snap.
 function _snappableHandle(path, key) {
-  if (path.type === 'LinePath' || path.type === 'QuadBezierPath') return key === 'start' || key === 'end';
+  if (path.type === 'LinePath' || path.type === 'QuadBezierPath' || path.type === 'CubicBezierPath')
+    return key === 'start' || key === 'end';           // (control handles: free)
   if (path.type === 'ExplicitPath' || !path.type) return key.startsWith('pt');
   return false;
 }
@@ -1650,7 +1682,7 @@ function _snappableHandle(path, key) {
 function _snapBodyDrag(path, dx, dy, orig, altKey) {
   if (path.closed || altKey) return [dx, dy, null];
   let ends;
-  if (path.type === 'LinePath' || path.type === 'QuadBezierPath') ends = [orig.start, orig.end];
+  if (path.type === 'LinePath' || path.type === 'QuadBezierPath' || path.type === 'CubicBezierPath') ends = [orig.start, orig.end];
   else {
     const pts = orig.control_points || orig.points || [];
     if (pts.length < 2) return [dx, dy, null];
@@ -2364,7 +2396,8 @@ function updateHint() {
   if (tool === 'curve') {
     if (drawPts.length === 0) hint.textContent = 'Click to place curve start point (snaps onto walls to connect).';
     else if (drawPts.length === 1) hint.textContent = 'Click to place curve end point (snaps onto walls to connect).';
-    else hint.textContent = 'Click to set bend/control point — curve will be placed.';
+    else if (drawPts.length === 2) hint.textContent = 'Click to set the START handle — how the curve leaves the start point.';
+    else hint.textContent = 'Click to set the END handle — how the curve approaches the end point — the curve is placed.';
     return;
   }
   if (tool === 'opening') {
@@ -2408,7 +2441,8 @@ function updateHint() {
     case 'LinePath':
       hint.textContent = 'Drag ● endpoints to reshape — they snap onto other walls to connect (Alt = free). Drag body to move, ◯ to rotate (Shift = 15°). ⌘Z / ⇧⌘Z undo / redo · ⌘C ⌘V ⌘D copy / paste / duplicate.'; break;
     case 'QuadBezierPath':
-      hint.textContent = 'Drag ● start/end handles to reshape. Drag □ bend handle to adjust curvature. Drag body to move.'; break;
+    case 'CubicBezierPath':
+      hint.textContent = 'Drag ● start/end to reshape (they snap onto walls). Drag □ handles: how the curve leaves the start / approaches the end — independently (C or S curves). Drag body to move.'; break;
     default:
       hint.textContent = 'Drag ● control points to reshape. Drag path body to move. Del to delete.';
   }
@@ -2466,10 +2500,10 @@ function onMouseDown(e) {
   }
 
   if (tool === 'curve') {
-    // Start and end snap onto walls; the bend (3rd click) never does.
+    // Start and end snap onto walls; the two handles (3rd, 4th click) never do.
     const s = drawPts.length < 2 ? snapDrawPoint(wx, wy, drawPts.length ? drawPts[0] : null, e) : null;
     drawPts.push(s ? s.pt : [wx, wy]);
-    if (drawPts.length === 3) {
+    if (drawPts.length === 4) {
       finishCurve();
     } else {
       updateHint();
@@ -2532,6 +2566,7 @@ function onMouseDown(e) {
       if (path) {
         const h = findHandle(path, wx, wy);
         if (h) {
+          if (path.type === 'QuadBezierPath' && h.key.startsWith('control')) _curveToCubic(path);
           dragging = { pathId: selectedId, handleKey: h.key,
                        originalState: capturePathState(path) };
           return;
@@ -2894,14 +2929,14 @@ function finishDraw(closed) {
 // ---------------------------------------------------------------------------
 
 function finishCurve() {
-  if (drawPts.length < 3) { drawPts = []; repaint(); return; }
-  const [start, end, control] = drawPts;
+  if (drawPts.length < 4) { drawPts = []; repaint(); return; }
+  const [start, end, control1, control2] = drawPts;
   const id = newId();
   const path = {
-    id, type: 'QuadBezierPath',
-    label: _nextLabel('QuadBezierPath'),
+    id, type: 'CubicBezierPath',
+    label: _nextLabel('CubicBezierPath'),
     closed: false, role: 'free', visible: true,
-    start, end, control,
+    start, end, control1, control2,
   };
   _computePrimitivePoints(path);
   layer.source_paths.push(path);
@@ -2941,33 +2976,35 @@ function drawCurveInProgress() {
     }
     return;
   }
-  if (drawPts.length === 2) {
-    const p0 = drawPts[0], p2 = drawPts[1];
-    const p1 = mouse || p2;
+  if (drawPts.length >= 2) {
+    // LIVE CUBIC: step 3 the start handle follows the pointer (the end one
+    // still on the end point), step 4 the end handle does
+    const p0 = drawPts[0], p3 = drawPts[1];
+    const c1 = drawPts.length === 2 ? (mouse || p0) : drawPts[2];
+    const c2 = drawPts.length === 2 ? p3 : (mouse || p3);
     const [x0, y0] = worldToCanvas(p0[0], p0[1]);
-    const [x2, y2] = worldToCanvas(p2[0], p2[1]);
-    const [xc, yc] = worldToCanvas(p1[0], p1[1]);
-    // Dashed control structure lines
+    const [x3, y3] = worldToCanvas(p3[0], p3[1]);
+    const [a1, b1] = worldToCanvas(c1[0], c1[1]);
+    const [a2, b2] = worldToCanvas(c2[0], c2[1]);
+    // endpoint → guide → handle
     ctx.save();
     ctx.strokeStyle = 'rgba(74,158,255,0.35)';
     ctx.lineWidth = 1;
     ctx.setLineDash([3, 3]);
-    ctx.beginPath(); ctx.moveTo(x0, y0); ctx.lineTo(xc, yc); ctx.stroke();
-    ctx.beginPath(); ctx.moveTo(x2, y2); ctx.lineTo(xc, yc); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(x0, y0); ctx.lineTo(a1, b1); ctx.stroke();
+    if (drawPts.length === 3) { ctx.beginPath(); ctx.moveTo(x3, y3); ctx.lineTo(a2, b2); ctx.stroke(); }
     ctx.setLineDash([]);
     ctx.restore();
-    // Control point ghost
-    drawDot(xc, yc, 3, 'rgba(74,158,255,0.55)');
-    // Endpoint dots
+    drawDot(a1, b1, 3, 'rgba(74,158,255,0.55)');
+    if (drawPts.length === 3) drawDot(a2, b2, 3, 'rgba(74,158,255,0.55)');
     drawDot(x0, y0, 4, '#4a9eff');
-    drawDot(x2, y2, 4, '#4a9eff');
-    // Live bezier
+    drawDot(x3, y3, 4, '#4a9eff');
     ctx.save();
     ctx.strokeStyle = '#4a9eff';
     ctx.lineWidth = 1.8;
     ctx.beginPath();
     ctx.moveTo(x0, y0);
-    ctx.quadraticCurveTo(xc, yc, x2, y2);
+    ctx.bezierCurveTo(a1, b1, a2, b2, x3, y3);
     ctx.stroke();
     ctx.restore();
   }
@@ -3055,8 +3092,45 @@ const PRIM_DEFAULTS = {
 // Auto-numbered default labels (Line 1, Line 2, Rect 1 …); a label the
 // user typed is never touched.
 const TYPE_NAMES = { LinePath: 'Line', RectanglePath: 'Rect', CirclePath: 'Circle',
-                     EllipsePath: 'Ellipse', QuadBezierPath: 'Curve', ExplicitPath: 'Path',
+                     EllipsePath: 'Ellipse', QuadBezierPath: 'Curve', CubicBezierPath: 'Curve', ExplicitPath: 'Path',
                      InsetPath: 'Inset' };
+
+// CUBIC BÉZIER CURVE (2026-10-21): start P0, control1 P1 (how the curve
+// LEAVES the start), control2 P2 (how it APPROACHES the end), end P3 —
+// B(t) = (1−t)³P0 + 3(1−t)²t P1 + 3(1−t)t² P2 + t³P3 (model.CubicBezierPath).
+// An older QUADRATIC curve (start, bend Q, end) stays as saved until one of its
+// handles is edited; then it is ELEVATED exactly — P1 = P0 + ⅔(Q − P0),
+// P2 = P3 + ⅔(Q − P3) is the same polynomial in t, so nothing moves.
+function _curveCubic(path) {
+  if (path.type === 'CubicBezierPath') return [path.start, path.control1, path.control2, path.end];
+  const s = path.start, e = path.end, q = path.control;
+  return [s, [s[0] + 2 / 3 * (q[0] - s[0]), s[1] + 2 / 3 * (q[1] - s[1])],
+          [e[0] + 2 / 3 * (q[0] - e[0]), e[1] + 2 / 3 * (q[1] - e[1])], e];
+}
+function _cubicAt([p0, p1, p2, p3], t) {
+  const mt = 1 - t, a = mt * mt * mt, b = 3 * mt * mt * t, c = 3 * mt * t * t, d = t * t * t;
+  return [a * p0[0] + b * p1[0] + c * p2[0] + d * p3[0], a * p0[1] + b * p1[1] + c * p2[1] + d * p3[1]];
+}
+function _curveToCubic(path) {
+  if (path.type !== 'QuadBezierPath') return path;
+  const [, c1, c2] = _curveCubic(path);
+  path.type = 'CubicBezierPath';
+  path.control1 = c1; path.control2 = c2;
+  delete path.control;
+  return path;
+}
+// Start / End handle fields of a curve (an older quadratic: shown as its exact
+// cubic handles; editing one elevates it)
+function _addCurveHandleRows(panel, path) {
+  const set = (k, i) => v => {
+    _curveToCubic(path); path[k][i] = v; _computePrimitivePoints(path); scheduleRefresh(); repaint();
+  };
+  const [, c1, c2] = _curveCubic(path);
+  addPropRowNum(panel, 'Start handle X', 'c1x', c1[0], set('control1', 0));
+  addPropRowNum(panel, 'Start handle Y', 'c1y', c1[1], set('control1', 1));
+  addPropRowNum(panel, 'End handle X',   'c2x', c2[0], set('control2', 0));
+  addPropRowNum(panel, 'End handle Y',   'c2y', c2[1], set('control2', 1));
+}
 
 function _nextLabel(type) {
   const base = TYPE_NAMES[type] || 'Path';
@@ -3187,6 +3261,14 @@ function _computePrimitivePoints(path) {
         mt*mt * path.start[0] + 2*mt*t * path.control[0] + t*t * path.end[0],
         mt*mt * path.start[1] + 2*mt*t * path.control[1] + t*t * path.end[1],
       ];
+    });
+  } else if (path.type === 'CubicBezierPath') {
+    // = model.CubicBezierPath.sample_points(128)
+    const n = 128, [p0, p1, p2, p3] = [path.start, path.control1, path.control2, path.end];
+    path.points = Array.from({ length: n }, (_, i) => {
+      const t = i / (n - 1), mt = 1 - t;
+      const a = mt * mt * mt, b = 3 * mt * mt * t, c = 3 * mt * t * t, d = t * t * t;
+      return [a * p0[0] + b * p1[0] + c * p2[0] + d * p3[0], a * p0[1] + b * p1[1] + c * p2[1] + d * p3[1]];
     });
   } else {
     const raw = path.control_points || path.points || [];
@@ -3344,7 +3426,7 @@ function updatePropPanel() {
   head.onmouseleave = () => setHighlight(null);
   panel.appendChild(head);
   addPropRowText(panel, 'Label', path.label || '', v => { path.label = v; historyCheckpoint(); updatePathList(); updatePropPanel(); });
-  if (path.type !== 'QuadBezierPath') {
+  if (path.type !== 'QuadBezierPath' && path.type !== 'CubicBezierPath') {
     addPropRowCheck(panel, 'Closed', path.closed, v => {
       path.closed = v; routeResult = null; scheduleRefresh(); repaint();
     });
@@ -3380,8 +3462,14 @@ function updatePropPanel() {
       addPropRowNum(panel, 'Start Y', 'y0', path.start[1],   v => { path.start[1]   = v; _computePrimitivePoints(path); scheduleRefresh(); repaint(); });
       addPropRowNum(panel, 'End X',   'x1', path.end[0],     v => { path.end[0]     = v; _computePrimitivePoints(path); scheduleRefresh(); repaint(); });
       addPropRowNum(panel, 'End Y',   'y1', path.end[1],     v => { path.end[1]     = v; _computePrimitivePoints(path); scheduleRefresh(); repaint(); });
-      addPropRowNum(panel, 'Bend X',  'bx', path.control[0], v => { path.control[0] = v; _computePrimitivePoints(path); scheduleRefresh(); repaint(); });
-      addPropRowNum(panel, 'Bend Y',  'by', path.control[1], v => { path.control[1] = v; _computePrimitivePoints(path); scheduleRefresh(); repaint(); });
+      _addCurveHandleRows(panel, path);
+      break;
+    case 'CubicBezierPath':
+      addPropRowNum(panel, 'Start X', 'x0', path.start[0], v => { path.start[0] = v; _computePrimitivePoints(path); scheduleRefresh(); repaint(); });
+      addPropRowNum(panel, 'Start Y', 'y0', path.start[1], v => { path.start[1] = v; _computePrimitivePoints(path); scheduleRefresh(); repaint(); });
+      addPropRowNum(panel, 'End X',   'x1', path.end[0],   v => { path.end[0]   = v; _computePrimitivePoints(path); scheduleRefresh(); repaint(); });
+      addPropRowNum(panel, 'End Y',   'y1', path.end[1],   v => { path.end[1]   = v; _computePrimitivePoints(path); scheduleRefresh(); repaint(); });
+      _addCurveHandleRows(panel, path);
       break;
   }
 
@@ -5567,13 +5655,13 @@ function _drawSourceDim(p) {
       _dimLabel(mx, my - 14, `${len.toFixed(1)} in`);
       break;
     }
-    case 'QuadBezierPath': {
+    case 'QuadBezierPath':
+    case 'CubicBezierPath': {
       const pts = p.points || [];
       if (pts.length < 2) break;
       // Arc length — label at bezier midpoint t=0.5
       const len = _pathArcLength(pts, false);
-      const mmx = 0.25 * p.start[0] + 0.5 * p.control[0] + 0.25 * p.end[0];
-      const mmy = 0.25 * p.start[1] + 0.5 * p.control[1] + 0.25 * p.end[1];
+      const [mmx, mmy] = _cubicAt(_curveCubic(p), 0.5);
       const [lcx, lcy] = worldToCanvas(mmx, mmy);
       _dimLabel(lcx, lcy - 14, `${len.toFixed(1)} in`);
       // Chord — faint dotted line from start to end + chord length label
@@ -6006,7 +6094,7 @@ function _pathPivot(path) {
   if (path.type === 'CirclePath' || path.type === 'EllipsePath') return [path.cx, path.cy];
   if (path.type === 'RectanglePath') return [path.x + path.w / 2, path.y + path.h / 2];
   const src = path.type === 'LinePath' ? [path.start, path.end]
-    : path.type === 'QuadBezierPath' ? path.points
+    : (path.type === 'QuadBezierPath' || path.type === 'CubicBezierPath') ? path.points
     : (path.control_points || path.points || []);
   if (!src || !src.length) return [0, 0];
   const xs = src.map(q => q[0]), ys = src.map(q => q[1]);
@@ -6040,6 +6128,10 @@ function _transformPath(path, map, dAngle) {
       path.start = map(path.start); path.end = map(path.end); break;
     case 'QuadBezierPath':
       path.start = map(path.start); path.end = map(path.end); path.control = map(path.control);
+      break;
+    case 'CubicBezierPath':
+      path.start = map(path.start); path.end = map(path.end);
+      path.control1 = map(path.control1); path.control2 = map(path.control2);
       break;
     default: {
       const pts = path.control_points || path.points || [];

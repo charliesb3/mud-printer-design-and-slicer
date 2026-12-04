@@ -401,7 +401,7 @@ def test_conversion_of_a_removed_or_misplaced_opening_is_reported():
     assert not rep[0].valid
     curved = {'A': [], 'B': [{'id': 'door', 'source': 'L', 'width': 36.0}]}
     _, rep = _run([_conv()], sections=_door_stack(), openings=curved)
-    assert not rep[0].valid and any('straight wall' in e for e in rep[0].errors)
+    assert not rep[0].valid and any('not on a wall a self-supporting closure can follow' in e for e in rep[0].errors)
 
 
 def test_conversion_coexists_with_an_array_on_the_same_wall_and_a_planar_cut_is_named():

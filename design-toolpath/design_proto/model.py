@@ -252,6 +252,44 @@ class QuadBezierPath(Path):
         return d
 
 
+class CubicBezierPath(Path):
+    """
+    Cubic Bézier curve (the Designer's Curve since 2026-10-21).
+    B(t) = (1−t)³ P0 + 3(1−t)²t P1 + 3(1−t)t² P2 + t³ P3
+    P0=start, P1=control1 (how it LEAVES the start), P2=control2 (how it
+    APPROACHES the end), P3=end, t∈[0,1]. C-, S- and asymmetric curves.
+    Always open. Older QuadBezierPath records stay quadratic until edited
+    (the page then elevates them exactly: same B(t), see app.js).
+    """
+    def __init__(self, start: Vec2, end: Vec2, control1: Vec2, control2: Vec2, **kwargs):
+        kwargs.setdefault('closed', False)
+        super().__init__(**kwargs)
+        self.start = start        # P0
+        self.end = end            # P3
+        self.control1 = control1  # P1
+        self.control2 = control2  # P2
+
+    def sample_points(self, n: int = 64) -> list[Vec2]:
+        """Return n points along the curve.  pts[0]=start, pts[-1]=end exactly."""
+        pts = []
+        p0, p1, p2, p3 = self.start, self.control1, self.control2, self.end
+        for i in range(n):
+            t = i / (n - 1) if n > 1 else 0.0
+            mt = 1.0 - t
+            a, b, c, d = mt * mt * mt, 3.0 * mt * mt * t, 3.0 * mt * t * t, t * t * t
+            pts.append(Vec2(a * p0.x + b * p1.x + c * p2.x + d * p3.x,
+                            a * p0.y + b * p1.y + c * p2.y + d * p3.y))
+        return pts
+
+    def to_dict(self) -> dict:
+        d = super().to_dict()
+        d['start'] = [self.start.x, self.start.y]
+        d['end'] = [self.end.x, self.end.y]
+        d['control1'] = [self.control1.x, self.control1.y]
+        d['control2'] = [self.control2.x, self.control2.y]
+        return d
+
+
 class CirclePath(Path):
     def __init__(self, cx: float, cy: float, radius: float, **kwargs):
         kwargs.setdefault('closed', True)

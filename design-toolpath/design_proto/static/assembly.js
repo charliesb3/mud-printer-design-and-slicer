@@ -60,8 +60,8 @@ const asm = {
   selCenter: null,          // the transform group being edited (assign mode target)
   assigning: false,         // "Assign geometry": clicks in the preview assign walls
   profSel: null,            // the Assembly profile being edited
-  profPick: null,           // {kind}: choosing the straight wall of a new profile
-  profHover: null,          // the straight wall under the pointer while choosing
+  profPick: null,           // {kind}: choosing the wall of a new profile
+  profHover: null,          // the wall under the pointer while choosing
   profError: null,
   elevation: null,          // {id, orbited}: the preview shows / left a profile's canonical elevation
 };
@@ -1314,7 +1314,8 @@ function _asmSupportGroups(S) {
 // distances along the wall step 1 in (typed) / ¼ in (dragged).
 // Editing happens in the profile's CANONICAL ELEVATION (horizontal = distance
 // along the wall, vertical = Z): entering a profile snaps the preview to it;
-// orbiting away is allowed; "Elevation" returns. Straight walls only (V1).
+// orbiting away is allowed; "Elevation" returns. Openings: any wall (a curved one: a LOCAL
+// elevation facing the opening); tapers: straight open walls only.
 const ASM_PROFILE_COLOR = '#00d2d3';
 
 function _asmProfiles() {
@@ -1328,7 +1329,7 @@ function _asmProfileReport(id) {
   return ((asm.resolved && asm.resolved.profiles) || []).find(r => r.id === id) || null;
 }
 
-// straight walls of the designs in the stack: wall key → target (first design
+// the walls of the designs in the stack (straight and curved alike): wall key → target (first design
 // in stack order that has it — design coordinates)
 function _asmProfileTargets() {
   const T = (asm.resolved && asm.resolved.profile_targets) || {};
@@ -1344,6 +1345,71 @@ function _asmProfileTargets() {
 function _asmWallKey(w) { return w.edge == null ? w.source : `${w.source}#${w.edge}`; }
 
 function _asmProfileTarget(p) { return p && p.wall ? _asmProfileTargets()[_asmWallKey(p.wall)] || null : null; }
+
+// A wall target's LOCAL geometry (= profiles.WallTarget point_at / tangent_at /
+// frame): a position is the distance ALONG the wall from its start — straight
+// a → b, or CURVED (2026-10-21): along its processed source polyline `points`
+// (closed: a loop, positions wrap through the seam). One coordinate for both.
+function _asmTRing(t) {
+  if (!t.points || !t.points.length) return null;
+  if (!t._ring) {
+    const r = t.points.concat(t.closed ? [t.points[0]] : []), cum = [0];
+    for (let i = 1; i < r.length; i++) cum.push(cum[i - 1] + Math.hypot(r[i][0] - r[i - 1][0], r[i][1] - r[i - 1][1]));
+    Object.defineProperty(t, '_ring', { value: { r, cum }, enumerable: false });
+  }
+  return t._ring;
+}
+function _asmTWrap(t, s, near) {
+  const L = t.length || 0;
+  if (!t.closed || L <= 0) return s;
+  if (near == null) return ((s % L) + L) % L;
+  return near + ((((s - near + L / 2) % L) + L) % L - L / 2);
+}
+function _asmTWalk(t, s) {               // [point, unit tangent] at s
+  const R = _asmTRing(t);
+  const L = t.length || 1;
+  if (!R) {
+    const u = [(t.b[0] - t.a[0]) / L, (t.b[1] - t.a[1]) / L];
+    return [[t.a[0] + (t.b[0] - t.a[0]) * s / L, t.a[1] + (t.b[1] - t.a[1]) * s / L], u];
+  }
+  const { r, cum } = R;
+  s = t.closed ? _asmTWrap(t, s) : Math.max(0, Math.min(cum[cum.length - 1], s));
+  let i = 1;
+  while (i < r.length - 1 && cum[i] < s) i++;
+  const Ls = cum[i] - cum[i - 1] || 1, f = Math.max(0, Math.min(1, (s - cum[i - 1]) / Ls));
+  const a = r[i - 1], b = r[i];
+  return [[a[0] + f * (b[0] - a[0]), a[1] + f * (b[1] - a[1])], [(b[0] - a[0]) / Ls, (b[1] - a[1]) / Ls]];
+}
+function _asmTPoint(t, s) { return _asmTWalk(t, s)[0]; }
+function _asmTTangent(t, s) { return _asmTWalk(t, s)[1]; }
+function _asmTFrame(t, q) {              // [position along, signed distance across]
+  const R = _asmTRing(t);
+  if (!R) {
+    const L = t.length || 1, ux = (t.b[0] - t.a[0]) / L, uy = (t.b[1] - t.a[1]) / L;
+    const dx = q[0] - t.a[0], dy = q[1] - t.a[1];
+    return [dx * ux + dy * uy, dx * uy - dy * ux];
+  }
+  const { r, cum } = R;
+  let best = [Infinity, 0, 0];
+  for (let i = 1; i < r.length; i++) {
+    const a = r[i - 1], dx = r[i][0] - a[0], dy = r[i][1] - a[1], l2 = dx * dx + dy * dy;
+    const f = l2 ? Math.max(0, Math.min(1, ((q[0] - a[0]) * dx + (q[1] - a[1]) * dy) / l2)) : 0;
+    const d = Math.hypot(a[0] + f * dx - q[0], a[1] + f * dy - q[1]);
+    if (d < best[0] - 1e-12) best = [d, cum[i - 1] + f * (cum[i] - cum[i - 1]), ((q[0] - a[0]) * dy - (q[1] - a[1]) * dx) < 0 ? -d : d];
+  }
+  return [_asmTWrap(t, best[1]), best[2]];
+}
+// positions from s0 to s1 along the wall, the polyline's own vertices between
+// (a curved wall drawn as the curve, not its chord)
+function _asmTRun(t, s0, s1) {
+  const R = _asmTRing(t);
+  if (!R || s1 <= s0) return [s0, s1];
+  const out = [s0], L = t.length || 1, { cum } = R;
+  const lo = t.closed ? Math.floor(s0 / L) : 0, hi = t.closed ? Math.floor(s1 / L) : 0;
+  for (let w = lo; w <= hi; w++) for (const c of cum) { const v = c + w * L; if (v > s0 + 1e-9 && v < s1 - 1e-9) out.push(v); }
+  out.push(s1);
+  return out;
+}
 
 function _asmProfileLabel(p, n) {
   const t = _asmProfileTarget(p);
@@ -1366,7 +1432,7 @@ function _asmSnapZ(z) {
 const _asmQ16 = v => Math.round(v * 16) / 16;
 const _asmQ4 = v => Math.round(v * 4) / 4;
 
-// ---- creating: choose the operation, then a straight wall ----
+// ---- creating: choose the operation, then a wall ----
 function asmProfileBegin(kind) {
   asm.profPick = { kind };
   asm.assigning = false;
@@ -1393,7 +1459,7 @@ function asmProfileCreate(kind, key) {
   let p;
   if (kind === 'opening') {
     const jamb = (t.thickness || 0) / 2 + window.Designer.beadWidth();
-    const w = Math.max(0, Math.floor(Math.min(24, L - 2 * jamb)));
+    const w = Math.max(0, Math.floor(Math.min(24, L - 2 * jamb)));   // (a loop: the same margin as its pier)
     const zb = _asmSnapZ(Math.min(12, top / 4));
     const lh = asm.state.layer_height || 1;
     const half = Math.max(lh, _asmSnapZ(Math.min(w, (top - zb) / 2)));   // an angular diamond to start with
@@ -1593,7 +1659,11 @@ function asmProfileElevation(id) {
   if (!p || !t) { asmRender(); return; }
   const stack = asmStack();
   const T0 = _asmDesignT(stack[0]);
-  const ux = t.b[0] - t.a[0], uy = t.b[1] - t.a[1];
+  // a CURVED wall: the LOCAL elevation at the opening — facing its wall
+  // there (its tangent), framed on the stretch around it
+  const sc = (t.points && p.kind === 'opening') ? p.position : null;
+  const span = sc == null ? 0 : Math.min((t.closed ? 0.5 : 1) * t.length, Math.max(48, 1.5 * (p.width || 0) + 24));
+  const [ux, uy] = sc == null ? [t.b[0] - t.a[0], t.b[1] - t.a[1]] : _asmTTangent(t, sc);
   Object.assign(asm.view, { yaw: -Math.atan2(uy, ux), pitch: 0, zoom: 1, px: 0, py: 0 });
   asm.elevation = { id: p.id, orbited: false };
   const cv = document.getElementById('asm-canvas'), wrap = document.getElementById('asm-preview-wrap');
@@ -1601,7 +1671,8 @@ function asmProfileElevation(id) {
   if (stack.length) {
     const P = asmProjector(stack, W, H);
     const top = _asmStackTop();
-    const A = _asmPlace(T0, t.a[0], t.a[1]), B = _asmPlace(T0, t.b[0], t.b[1]);
+    const qa = sc == null ? t.a : _asmTPoint(t, sc - span / 2), qb = sc == null ? t.b : _asmTPoint(t, sc + span / 2);
+    const A = _asmPlace(T0, qa[0], qa[1]), B = _asmPlace(T0, qb[0], qb[1]);
     const a = P(A[0], A[1], top / 2), b = P(B[0], B[1], top / 2);
     const len = Math.max(1, Math.hypot(b[0] - a[0], b[1] - a[1]));
     const zp = Math.max(1, Math.abs(P(A[0], A[1], top)[1] - P(A[0], A[1], 0)[1]));
@@ -1625,8 +1696,7 @@ function _asmWallPoint(t, s, z) {
     const i = Math.max(0, Math.min(insts.length - 1, Math.floor(z / lh - 1e-9)));
     T = _asmDesignT(insts[i]);
   }
-  const L = t.length || 1;
-  const x = t.a[0] + (t.b[0] - t.a[0]) * s / L, y = t.a[1] + (t.b[1] - t.a[1]) * s / L;
+  const [x, y] = _asmTPoint(t, s);
   const q = _asmPlace(T, x, y);
   return [q[0], q[1], z];
 }
@@ -1638,9 +1708,49 @@ function _asmWallPoint(t, s, z) {
 // OpeningShape.constrain (the parameter edited last wins), so the outline,
 // the per-layer cuts drawn here, the fields and the resolved layers agree.
 const _OS = () => window.OpeningShape;
-function _asmShapeCtx() {
+function _asmShapeCtx(p) {
   const bead = window.Designer.beadWidth();
-  return { lh: asm.state.layer_height || 1, h: Math.max(0, Math.min(_asmMaxOverhang(), bead)), bead };
+  const h = Math.max(0, Math.min(_asmMaxOverhang(), bead));
+  return { lh: asm.state.layer_height || 1, h: p ? _asmProfileStep(p, h) : h, bead };
+}
+// = profiles._curved_step / WallTarget.step_limit (line for line): the
+// largest jamb step ALONG a curved wall whose deposited step stays ≤ h at
+// every point of its section (convex side: d·k + e; concave: the miter
+// correspondence) — h on a straight wall
+function _asmStepLimit(t, h, s0, s1) {
+  if (!t || !t.points || !t.section || t.points.length < 3) return h;
+  const pts = t.points, n = pts.length, D = (a, b) => Math.hypot(b[0] - a[0], b[1] - a[1]);
+  const segs = [];
+  for (let i = 0; i < (t.closed ? n : n - 1); i++) segs.push(D(pts[i], pts[(i + 1) % n]));
+  const reach = Math.max(...segs), mid = 0.5 * (s0 + s1), half = 0.5 * Math.abs(s1 - s0);
+  const [lo, hi] = t.section;
+  let k = 1, e = 0, acc = 0;
+  for (let i = 0; i < n; i++) {
+    const si = acc;
+    if (i < segs.length) acc += segs[i];
+    if (!t.closed && (i === 0 || i === n - 1)) continue;
+    if (Math.abs(_asmTWrap(t, si, mid) - mid) > half + reach) continue;
+    const a = pts[(i - 1 + n) % n], b = pts[i], c = pts[(i + 1) % n];
+    const l0 = D(a, b), l1 = D(b, c);
+    if (l0 <= 1e-12 || l1 <= 1e-12) continue;
+    const th = Math.atan2((b[0] - a[0]) * (c[1] - b[1]) - (b[1] - a[1]) * (c[0] - b[0]),
+                          (b[0] - a[0]) * (c[0] - b[0]) + (b[1] - a[1]) * (c[1] - b[1]));
+    const kap = th / (0.5 * (l0 + l1));
+    for (const o of [lo, hi]) {
+      k = Math.max(k, 1 + kap * o);
+      e = Math.max(e, th * o > 0 ? th * o : Math.abs(o) * Math.tan(Math.abs(th) / 2));
+    }
+  }
+  return Math.max(0, h - e) / k;
+}
+function _asmProfileStep(p, h) {
+  const t = _asmProfileTarget(p);
+  if (!t || !t.points) return h;
+  const r = p.source_opening ? _asmProfileReport(p.id) : null;
+  const W = p.source_opening ? (r && r.conversion ? r.conversion.width : p.width) : p.width;
+  const ss = _asmMembers(p).map(m => m.s);
+  if (!ss.length) return h;
+  return Math.min(h, _asmStepLimit(t, h, Math.min(...ss) - W / 2, Math.max(...ss) + W / 2));
 }
 const ASM_FIELD_NAMES = { width: 'Width', height: 'Height', upper_height: 'Upper height', bottom_depth: 'Lower depth' };
 // Arch lower profiles (UI label ↔ stored value: Curved = 'arc', the vesica's
@@ -1653,15 +1763,21 @@ const ASM_SHAPE_FIELDS = ['upper', 'lower', 'width', 'height', 'upper_height', '
 // what else changed (shown on its card), or the conflict
 function _asmConstrain(p, edited) {
   if (!p || p.kind !== 'opening' || p.source_opening) return null;
-  const { lh, h, bead } = _asmShapeCtx();
+  const { lh, h: h0, bead } = _asmShapeCtx();
+  let h = _asmProfileStep(p, h0);
   _OS().migrate(p);
-  const [q, info] = _OS().constrain(p, edited, lh, h, bead);
+  let [q, info] = _OS().constrain(p, edited, lh, h, bead);
+  // (a curved wall: its step limit depends on the opening's span — judged
+  // again on the constrained width, as the backend judges it)
+  const h1 = _asmProfileStep({ ...p, ...q }, h0);
+  if (h1 < h - 1e-12) { h = h1; [q, info] = _OS().constrain(p, edited, lh, h, bead); }
   for (const k of ASM_SHAPE_FIELDS) if (q[k] !== undefined) p[k] = q[k];
   delete p.closure; delete p.shape;
   const n = x => String(+(+x).toFixed(3));
   const parts = Object.entries(info.changed).map(([k, [a, b]]) => `${ASM_FIELD_NAMES[k] || k} ${n(a)} → ${n(b)} in`);
   const note = info.conflict ? `Cannot be made printable: ${info.conflict}.`
-    : (parts.length ? `${parts.join(', ')} — to stay self-supporting (max overhang ${n(h)} in, ${n(lh)} in layers)` : null);
+    : (parts.length ? `${parts.join(', ')} — to stay self-supporting (max overhang ${n(h0)} in` +
+       (h < h0 - 1e-9 ? ` at the curved wall's convex face = ${n(h)} in along it` : '') + `, ${n(lh)} in layers)` : null);
   asm.profNote = note ? { id: p.id, text: note, conflict: !!info.conflict } : (asm.profNote && asm.profNote.id === p.id ? null : asm.profNote);
   return note;
 }
@@ -1680,7 +1796,7 @@ function _asmConstrainAll(edited) {
 // lower} (d / m / U: lower depth, middle, upper height). A conversion: the
 // Designer rectangle (its middle) + the closure above it (Umin: its minimum)
 function _asmOpeningGeom(p) {
-  const { lh, h, bead } = _asmShapeCtx(), O = _OS();
+  const { lh, h, bead } = _asmShapeCtx(p), O = _OS();
   if (p.source_opening) {
     const r = _asmProfileReport(p.id), cv = r && r.conversion;
     if (!cv) return null;
@@ -1732,7 +1848,7 @@ function _asmOpeningCuts(p) {
   const R = asm.resolved, insts = (R && R.instances) || [];
   const T = (R && R.profile_targets) || {}, key = _asmWallKey(p.wall);
   const has = d => (T[d] || []).some(t => (t.edge == null ? t.source : `${t.source}#${t.edge}`) === key);
-  const { lh, h, bead } = _asmShapeCtx(), O = _OS(), G = _asmOpeningGeom(p);
+  const { lh, h, bead } = _asmShapeCtx(p), O = _OS(), G = _asmOpeningGeom(p);
   const out = [], t = _asmProfileTarget(p);
   for (const m of _asmMembers(p)) {
     const ws = O.layerWidths(m.z, G.W, G.d, G.m, G.U, G.upper, G.lower, lh, O.wmin(bead, h))
@@ -1770,12 +1886,17 @@ function _asmDesignT(i) {
 }
 function _asmPlumb(t, s0, k0, source) {
   const insts = (asm.resolved && asm.resolved.instances) || [];
-  const L = t.length || 1, ux = (t.b[0] - t.a[0]) / L, uy = (t.b[1] - t.a[1]) / L;
   const P = k => _asmWallPlacement(k, source);
-  const T0 = P(k0), X0 = [T0.scale * (t.a[0] + ux * s0) + T0.tx, T0.scale * (t.a[1] + uy * s0) + T0.ty];
+  const T0 = P(k0), q0 = _asmTPoint(t, s0), X0 = [T0.scale * q0[0] + T0.tx, T0.scale * q0[1] + T0.ty];
   const frame = (k, X) => {
-    const Tk = P(k), sc = Tk.scale || 1, dx = (X[0] - Tk.tx) / sc - t.a[0], dy = (X[1] - Tk.ty) / sc - t.a[1];
-    return [dx * ux + dy * uy, dx * uy - dy * ux];
+    const Tk = P(k), sc = Tk.scale || 1, f = _asmTFrame(t, [(X[0] - Tk.tx) / sc, (X[1] - Tk.ty) / sc]);
+    return [_asmTWrap(t, f[0], s0), f[1]];
+  };
+  // a point ds (world inches) along the wall from the anchor, as layer k0 places it
+  const along = ds => {
+    if (!t.points) { const [ux, uy] = _asmTTangent(t, s0); return [X0[0] + ux * ds, X0[1] + uy * ds]; }
+    const q = _asmTPoint(t, s0 + ds / (T0.scale || 1));
+    return [T0.scale * q[0] + T0.tx, T0.scale * q[1] + T0.ty];
   };
   const layerOf = z => Math.floor(z / (asm.state.layer_height || 1) - 1e-9);
   const scale = k => ((insts[Math.max(0, Math.min(insts.length - 1, k))] || {}).transform || {}).scale || 1;
@@ -1783,7 +1904,7 @@ function _asmPlumb(t, s0, k0, source) {
     at: k => frame(k, X0)[0],
     off: k => frame(k, X0)[1],
     scale,
-    sAt: (ds, z) => frame(layerOf(z), [X0[0] + ux * ds, X0[1] + uy * ds])[0],
+    sAt: (ds, z) => frame(layerOf(z), along(ds))[0],
   };
 }
 // = profiles._plumb_misfit: the wall moved completely away from its vertical
@@ -1796,7 +1917,8 @@ function _asmPlumbFor(p, t, m, ws) {
   const jamb = 0.5 * (t.thickness || 0) + window.Designer.beadWidth();
   for (const [k, w] of act) {
     const a = pl.at(k), W = w / pl.scale(k);  // (design units, as the backend judges it)
-    if (Math.abs(pl.off(k)) >= Math.max(t.thickness || 0, 1e-9) || a - W / 2 < jamb - 1e-9 || a + W / 2 > t.length - jamb + 1e-9)
+    if (Math.abs(pl.off(k)) >= Math.max(t.thickness || 0, 1e-9) ||
+        (!t.closed && (a - W / 2 < jamb - 1e-9 || a + W / 2 > t.length - jamb + 1e-9)))
       return null;
   }
   return pl;
@@ -1847,17 +1969,18 @@ function _asmDrawProfiles(g, P) {
     g.stroke();
     if (g.setLineDash) g.setLineDash([]);
   };
-  // choosing a wall: every eligible straight wall, bottom and top, ends joined
+  // choosing a wall: every eligible wall (curved ones along the curve),
+  // bottom and top, ends joined
   if (asm.profPick) {
     for (const t of Object.values(targets)) {
       if (asm.profPick.kind === 'extent' && !t.taper) continue;
       const hot = asm.profHover === t.key;
       const col = hot ? '#ffffff' : ASM_PROFILE_COLOR;
-      for (const z of [0, top]) line([_asmWallPoint(t, 0, z), _asmWallPoint(t, t.length, z)], col, hot ? 2.6 : 1.4);
-      for (const s of [0, t.length]) line([_asmWallPoint(t, s, 0), _asmWallPoint(t, s, top)], col, 0.8, [3, 3]);
+      for (const z of [0, top]) line(_asmTRun(t, 0, t.length).map(s => _asmWallPoint(t, s, z)), col, hot ? 2.6 : 1.4);
+      if (!t.closed) for (const s of [0, t.length]) line([_asmWallPoint(t, s, 0), _asmWallPoint(t, s, top)], col, 0.8, [3, 3]);
     }
     g.fillStyle = '#ffffff'; g.font = '11px monospace'; g.textAlign = 'left';
-    g.fillText(`NEW ${asm.profPick.kind === 'opening' ? 'SELF-SUPPORTING OPENING' : 'WALL TAPER'}: click a straight wall ` +
+    g.fillText(`NEW ${asm.profPick.kind === 'opening' ? 'SELF-SUPPORTING OPENING' : 'WALL TAPER'}: click a ${asm.profPick.kind === 'opening' ? '' : 'straight '}wall ` +
                '(highlighted) — or choose it in the Profiles column · Esc cancels', 14, 34);
   }
   _asmProfiles().forEach((p, n) => {
@@ -1871,7 +1994,9 @@ function _asmDrawProfiles(g, P) {
     const bad = rep && !rep.valid;
     const col = bad ? '#ff6b6b' : ASM_PROFILE_COLOR;
     if (sel) {                          // the wall's elevation frame: length × stack height
-      const fr = [[0, 0], [t.length, 0], [t.length, top], [0, top], [0, 0]].map(([s, z]) => _asmWallPoint(t, s, z));
+      const run = _asmTRun(t, 0, t.length);
+      const fr = run.map(s => [s, 0]).concat(run.slice().reverse().map(s => [s, top]), [[0, 0]])
+        .map(([s, z]) => _asmWallPoint(t, s, z));
       line(fr, '#888', 0.8, [2, 4]);
     }
     if (p.kind === 'opening') {
@@ -1903,7 +2028,7 @@ function _asmDrawProfiles(g, P) {
         const inst = R.instances[L.layer];
         if (!inst) continue;
         const at = L.at != null ? L.at : p.position;
-        line([_asmWallPoint(t, at - L.width / 2, inst.z_top), _asmWallPoint(t, at + L.width / 2, inst.z_top)],
+        line(_asmTRun(t, at - L.width / 2, at + L.width / 2).map(sv => _asmWallPoint(t, sv, inst.z_top)),
              L.designer ? '#888' : col, sel ? 1.2 : 0.7);
       }
       // HEADER upper: each opening's header — its top at the boundary above
@@ -1914,7 +2039,9 @@ function _asmDrawProfiles(g, P) {
         g.fillStyle = '#c8c8c8';
         for (const [at, zt] of Object.entries(top)) {
           const s0 = +at - p.width / 2 - hs.bearing, s1 = +at + p.width / 2 + hs.bearing, z0 = zt - hs.thickness;
-          const quad = [[s0, z0], [s1, z0], [s1, zt], [s0, zt], [s0, z0]].map(([sv, z]) => _asmWallPoint(t, sv, z));
+          const run = _asmTRun(t, s0, s1);
+          const quad = run.map(sv => [sv, z0]).concat(run.slice().reverse().map(sv => [sv, zt]), [[s0, z0]])
+            .map(([sv, z]) => _asmWallPoint(t, sv, z));
           g.globalAlpha = 0.35; g.beginPath();
           quad.forEach((q, k) => { const [x, y] = P(...q); if (k) g.lineTo(x, y); else g.moveTo(x, y); });
           g.fill(); g.globalAlpha = 1;
@@ -1966,7 +2093,7 @@ function _asmDrawProfiles(g, P) {
   g.textAlign = 'left';
 }
 
-// the straight wall nearest a canvas point (choosing a wall)
+// the wall nearest a canvas point (choosing a wall; a curved one along its curve)
 function asmProfileWallAt(sx, sy) {
   const L = asm.lastProj;
   if (!L || !asm.profPick) return null;
@@ -1974,13 +2101,16 @@ function asmProfileWallAt(sx, sy) {
   let best = null, bd = 12;
   for (const t of Object.values(_asmProfileTargets())) {
     if (asm.profPick.kind === 'extent' && !t.taper) continue;
+    const run = _asmTRun(t, 0, t.length);
     for (let k = 0; k <= 8; k++) {
       const z = top * k / 8;
-      const a = L.P(..._asmWallPoint(t, 0, z)), b = L.P(..._asmWallPoint(t, t.length, z));
-      const dx = b[0] - a[0], dy = b[1] - a[1], l2 = dx * dx + dy * dy || 1;
-      const u = Math.max(0, Math.min(1, ((sx - a[0]) * dx + (sy - a[1]) * dy) / l2));
-      const d = Math.hypot(a[0] + u * dx - sx, a[1] + u * dy - sy);
-      if (d < bd) { bd = d; best = t.key; }
+      for (let i = 1; i < run.length; i++) {
+        const a = L.P(..._asmWallPoint(t, run[i - 1], z)), b = L.P(..._asmWallPoint(t, run[i], z));
+        const dx = b[0] - a[0], dy = b[1] - a[1], l2 = dx * dx + dy * dy || 1;
+        const u = Math.max(0, Math.min(1, ((sx - a[0]) * dx + (sy - a[1]) * dy) / l2));
+        const d = Math.hypot(a[0] + u * dx - sx, a[1] + u * dy - sy);
+        if (d < bd) { bd = d; best = t.key; }
+      }
     }
   }
   return best;
@@ -2026,7 +2156,7 @@ function asmProfileDragTo(sx, sy) {
     // from the ORIGINAL each move (no drift), constrained at once: the
     // outline, the per-layer cuts and the fields follow the printable shape
     for (const k of ASM_SHAPE_FIELDS) p[k] = o[k];
-    if (d.handle === 'body') { p.position = _asmQ4(o.position + ds); p.z_bottom = _asmSnapZ(o.z_bottom + dz); _asmConstrain(p, 'z_bottom'); }
+    if (d.handle === 'body') { p.position = _asmQ4(_asmTWrap(t, o.position + ds)); p.z_bottom = _asmSnapZ(o.z_bottom + dz); _asmConstrain(p, 'z_bottom'); }
     else if (d.handle === 'top') {
       const f = p.upper === 'header' ? 'middle_height' : 'upper_height';
       p[f] = Math.max(f === 'middle_height' ? 0 : lh, _asmSnapZ((+o[f] || 0) + dz));
@@ -2748,17 +2878,20 @@ function _asmRenderProfiles() {
   box.appendChild(row(add1, add3));
   if (asm.profPick) {
     const k = asm.profPick.kind;
-    box.appendChild(_el('div', 'asm-calc', 'Click a straight wall in the preview, or pick it here (curved walls cannot be profiled yet).'));
+    box.appendChild(_el('div', 'asm-calc', k === 'opening'
+      ? 'Click a wall in the preview, or pick it here.'
+      : 'Click a straight wall in the preview, or pick it here (curved walls cannot be tapered).'));
     const s = _el('select', 'prop-input');
-    const none = _el('option', null, '— straight walls —'); none.value = ''; s.appendChild(none);
+    const none = _el('option', null, k === 'opening' ? '— walls —' : '— straight walls —'); none.value = ''; s.appendChild(none);
     for (const t of Object.values(targets)) {
       if (k === 'extent' && !t.taper) continue;
-      const o = _el('option', null, `${t.label} (${_fmt(t.length)} in)`); o.value = t.key; s.appendChild(o);
+      const o = _el('option', null, `${t.label} (${_fmt(t.length)} in)`);
+      o.value = t.key; s.appendChild(o);
     }
     s.onchange = () => { if (s.value) asmProfileCreate(k, s.value); };
     const cancel = _el('button', 'mini-btn', 'Cancel'); cancel.onclick = () => asmProfileCancelPick();
     box.appendChild(row(s, cancel));
-    if (!Object.keys(targets).length) box.appendChild(_el('div', 'asm-diff', 'No straight walls in the designs of this stack.'));
+    if (!Object.keys(targets).length) box.appendChild(_el('div', 'asm-diff', 'No walls in the designs of this stack.'));
   }
   if (asm.profError) box.appendChild(_el('div', 'asm-diff', asm.profError));
   _asmProfiles().forEach((p, n) => {
@@ -3161,13 +3294,12 @@ function _asmPlaneCard(p, n, row, input, sel) {
 // layer's removed zone (opening: within its resolved width; taper: beyond
 // its resolved cut, on the removed side), dashed orange under the result.
 function _asmRemovedZone(p, t, L) {
-  const ux = (t.b[0] - t.a[0]) / t.length, uy = (t.b[1] - t.a[1]) / t.length;
   const half = (t.thickness || 0) / 2 + window.Designer.beadWidth();
+  const c = L.at != null ? L.at : p.position;
   return q => {
-    const dx = q[0] - t.a[0], dy = q[1] - t.a[1];
-    const sv = dx * ux + dy * uy;
-    if (Math.abs(dx * uy - dy * ux) > half || sv < -half || sv > t.length + half) return false;
-    if (p.kind === 'opening') return Math.abs(sv - (L.at != null ? L.at : p.position)) < L.width / 2;
+    let [sv, off] = _asmTFrame(t, q);
+    if (Math.abs(off) > half || (!t.closed && (sv < -half || sv > t.length + half))) return false;
+    if (p.kind === 'opening') return Math.abs(_asmTWrap(t, sv, c) - c) < L.width / 2;
     if (L.retained === 0) return true;
     return _asmKept(p) === 'end' ? sv < L.cut : sv > L.cut;
   };

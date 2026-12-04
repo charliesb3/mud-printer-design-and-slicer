@@ -310,7 +310,9 @@ def test_designer_opening_on_a_curved_wall_follows_the_nearest_point(demo):
                          'end_treatment': 'inherit', 'z_min': None, 'z_max': None, 'label': 'Window'}]}
     src = DesignerSource.from_designs(designs(doc))
     o = src.openings('A')[0]
-    assert o.get('at') is None and o['xy'] and o['thickness'] == 10
+    # (curved walls are opening targets since 2026-10-21: its position is the
+    # arc length along the circle — the Designer's own center_s)
+    assert o['edge'] is None and o['at'] == pytest.approx(30.0) and o['xy'] and o['thickness'] == 10
     tf = SectionTransform('linear', (0.2, 0.0), 0.0)
     a = Assembly(1.5, [Section('A', 30, '', tf)], opening_alignment='plumb')
     res, rep, geo = _real(src, a)

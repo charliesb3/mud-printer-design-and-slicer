@@ -1083,6 +1083,59 @@ async function run() {
     check(asm.state.opening_alignment === 'follow', 'mixed (a following Assembly opening) → Follow Wall (stored explicitly)');
   }
 
+  // ---- 8. CURVED WALLS (2026-10-21): a self-supporting opening on a circle ----
+  {
+    asm.state.sections = [{ design_id: 'base', height: 60, transform: { profile: 'linear', shift: [0, 0], scale_in: 0 } }];
+    asm.state.profiles = [];
+    setWorkspace('designer');
+    addPrimitive('CirclePath');
+    const C = layer.source_paths[layer.source_paths.length - 1];
+    C.cx = 560; C.cy = 200; _computePrimitivePoints(C);         // (free-standing: away from the room)
+    setWallProps([C.id], { thickness: 10 });
+    historyCheckpoint();
+    setWorkspace('assembly');
+    await asmResolve();
+    let tg = _asmProfileTargets()[C.id];
+    check(tg && tg.points && tg.closed && tg.section && tg.edge == null && !tg.taper && Math.abs(tg.length - 2 * Math.PI * 60) < 1,
+          'a circle is an OPENING target with its own coordinate: arc length along it (a loop; not taperable)');
+    let idOk = true;
+    for (const sv of [3, 0.4 * tg.length, tg.length - 2]) {
+      const f = _asmTFrame(tg, _asmTPoint(tg, sv));
+      idOk = idOk && Math.abs(f[0] - sv) < 1e-6 && Math.abs(f[1]) < 1e-6;
+    }
+    check(idOk, 'the page reads the curved host like the backend: frame ∘ point = identity along it');
+    asmProfileBegin('opening');
+    const fl8 = n => [n, ...(n.children || []).flatMap(fl8)];
+    check(fl8(el('asm-profiles')).some(n => n.value === C.id), 'choosing a wall for an opening offers the circle');
+    asmProfileCancelPick();
+    asmProfileBegin('extent');
+    check(!fl8(el('asm-profiles')).some(n => n.value === C.id), '…a taper never does (straight open walls only)');
+    asmProfileCancelPick();
+    await asmProfileCreate('opening', C.id);
+    const Q = asm.state.profiles[asm.state.profiles.length - 1];
+    let rq = rep(Q.id);
+    check(rq && rq.valid && rq.layers.length > 0 && cutLayers() === rq.layers.length,
+          `the default opening on the circle is self-supporting and cuts ${rq && rq.layers.length} layers`);
+    check(headers() === 0, 'no HEADER NEEDED for the curved self-supporting opening');
+    tg = _asmProfileTargets()[C.id];
+    const u8 = _asmTTangent(tg, Q.position);
+    check(asm.elevation && asm.elevation.id === Q.id && asm.view.pitch === 0 &&
+          Math.abs(Math.cos(asm.view.yaw + Math.atan2(u8[1], u8[0])) - 1) < 1e-9,
+          'entering it snaps to its LOCAL elevation: facing the circle at the opening');
+    const h8 = _asmShapeCtx().h, js8 = _asmProfileStep(Q, h8), py8 = rq.geometry && rq.geometry.max_step;
+    check(py8 != null && py8 < h8 && Math.abs(js8 - py8) < 1e-6,
+          `the page's curved step limit = the backend's (${py8 && py8.toFixed(4)} in along the wall for ${h8} in at the section)`);
+    let drew = true;
+    try { asmDrawPreview(); asmRender(); } catch (e) { drew = false; console.log(e.stack); }
+    check(drew, 'the curved opening draws in edit mode (outline, per-layer cuts along the curve, frame)');
+    await asmProfileSet(Q.id, 'position', 2);
+    rq = rep(Q.id);
+    check(rq.valid && rq.layers.every(L => Math.abs(L.at - 2) < 1e-6), 'an opening across the circle\'s seam resolves (positions wrap)');
+    const zone = _asmRemovedZone(_asmProfile(Q.id), tg, { at: 2, width: 10 });
+    check(zone(_asmTPoint(tg, tg.length - 2)) && !zone(_asmTPoint(tg, 20)),
+          'the removed-material ghost measures along the loop through its seam');
+  }
+
 }
 eval(src + '\n;(' + run.toString() + ')().then(() => { console.log("UI PROFILES SMOKE PASSED"); process.exit(0); })' +
      '.catch(e => { console.log(String(e && e.stack || e)); process.exit(1); });');

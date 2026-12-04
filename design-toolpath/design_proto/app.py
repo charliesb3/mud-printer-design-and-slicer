@@ -18,7 +18,7 @@ from flask import Flask, jsonify, request, send_from_directory
 
 from model import (
     PrintLayer, ExplicitPath, LinePath, CirclePath, EllipsePath, RectanglePath,
-    QuadBezierPath,
+    QuadBezierPath, CubicBezierPath,
     OffsetTreatment, LatticeInstance, TraversalConstraints, Opening, Trim,
     RegionOverride, RegionInfill, JunctionSetting, WallSpec, NetworkWall, WallSystem,
     InsetPath, WallRelation,
@@ -100,6 +100,9 @@ def _deserialise_path_geom(d: dict):
     if kind == 'QuadBezierPath':
         s, e, c = d['start'], d['end'], d['control']
         return QuadBezierPath(Vec2(*s), Vec2(*e), Vec2(*c), **kwargs)
+    if kind == 'CubicBezierPath':
+        return CubicBezierPath(Vec2(*d['start']), Vec2(*d['end']), Vec2(*d['control1']), Vec2(*d['control2']),
+                               **kwargs)
     # Default: ExplicitPath
     pts = [Vec2(p[0], p[1]) for p in d.get('control_points', d.get('points', []))]
     return ExplicitPath(pts, **kwargs)

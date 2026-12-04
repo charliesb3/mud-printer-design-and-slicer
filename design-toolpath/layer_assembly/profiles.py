@@ -125,9 +125,9 @@ class ProfileError(ValueError):
 
 @dataclass(frozen=True)
 class WallRef:
-    """A STRAIGHT wall of the Designer: a source path id and, for a source
-    with several straight edges (a rectangle, a polyline), the edge index
-    (None = the whole source is one straight open wall)."""
+    """A wall of the Designer: a source path id and, for a source with
+    several straight edges (a rectangle, a polyline), the edge index (None =
+    the whole source: one straight open wall, or a curved wall)."""
     source: str
     edge: Optional[int] = None
 
@@ -146,8 +146,13 @@ class WallRef:
 
 @dataclass(frozen=True)
 class WallTarget:
-    """A straight wall as the Designer reports it (LayerSource.walls):
-    design coordinates of its centre line a → b, length, effective wall
+    """A wall as the Designer reports it (LayerSource.walls), design
+    coordinates: STRAIGHT — its centre line a → b; CURVED (2026-10-21,
+    openings only) — `points`, its processed source polyline (`closed`: a
+    loop, positions wrap through the seam). Either way a position on the wall
+    is the distance ALONG it from its start (0 … length) and every profile
+    reads the host's local geometry through point_at / tangent_at / frame —
+    one coordinate for straight and curved hosts. Also: effective wall
     thickness, whether it can be tapered (a whole straight OPEN wall)."""
     source: str
     edge: Optional[int]
@@ -159,23 +164,147 @@ class WallTarget:
     label: str = ''
     min_length: float = 0.0            # shortest printable length of its construction (Designer)
     attached: tuple = ()               # which ends touch other walls: subset of ('start', 'end') (UI default)
+    points: tuple = ()                 # CURVED: the processed source polyline ((x, y) …); () = straight a → b
+    closed: bool = False               # CURVED loop (circle, ellipse): positions wrap through the seam
+    section: tuple = ()                # CURVED: (lo, hi) offsets of its outermost bead centres across it (frame)
 
     @property
     def key(self) -> str:
         return WallRef(self.source, self.edge).key
+
+    @property
+    def curved(self) -> bool:
+        return bool(self.points)
+
+    def _ring(self):
+        pts = list(self.points)
+        return pts + [pts[0]] if self.closed else pts
+
+    def wrap(self, s: float, near: Optional[float] = None) -> float:
+        """A position on a loop in [0, length) — or, given `near`, the
+        representative of it closest to `near` (unwrapped through the seam)."""
+        if not self.closed or self.length <= 0:
+            return s
+        if near is None:
+            return s % self.length
+        return near + ((s - near + self.length / 2) % self.length - self.length / 2)
+
+    def point_at(self, s: float) -> tuple:
+        """The design point at distance s along the wall."""
+        if not self.curved:
+            ux, uy = self.tangent_at(s)
+            return (self.a[0] + ux * s, self.a[1] + uy * s)
+        return self._walk(s)[0]
+
+    def tangent_at(self, s: float) -> tuple:
+        """The unit direction of the wall at distance s (its start → end)."""
+        L = self.length or 1.0
+        if not self.curved:
+            return ((self.b[0] - self.a[0]) / L, (self.b[1] - self.a[1]) / L)
+        return self._walk(s)[1]
+
+    def _walk(self, s):
+        ring = self._ring()
+        s = self.wrap(s) if self.closed else max(0.0, min(self.length, s))
+        acc = 0.0
+        for a, b in zip(ring, ring[1:]):
+            Ls = math.dist(a, b)
+            if Ls <= 1e-12:
+                continue
+            if acc + Ls >= s - 1e-12:
+                t = max(0.0, min(1.0, (s - acc) / Ls))
+                u = ((b[0] - a[0]) / Ls, (b[1] - a[1]) / Ls)
+                return (a[0] + t * (b[0] - a[0]), a[1] + t * (b[1] - a[1])), u
+            acc += Ls
+        a, b = ring[-2], ring[-1]
+        Ls = math.dist(a, b) or 1.0
+        return tuple(b), ((b[0] - a[0]) / Ls, (b[1] - a[1]) / Ls)
+
+    def step_limit(self, h: float, s0: float, s1: float) -> float:
+        """The largest jamb step ALONG the wall (per side, per layer) of an
+        opening spanning s0 … s1 whose deposited step stays ≤ h at EVERY
+        point of the wall's section. A jamb is the wall's local cross-section,
+        so on a curve a step d along the reference line is longer on the
+        CONVEX side: the Designer's curve is its sampled polyline, whose
+        turning sits at the vertices — at offset o a step crossing a vertex of
+        turn θ moves d + θ·o, several vertices ≈ d·(1 + κ·o) + θ·o; on the
+        CONCAVE side a cut within |o|·tan(θ/2) of a vertex lands on the
+        offset's miter vertex (model._OpeningPlan._offset_pos), so a step
+        there may grow by that much. Bounded by d·k + e over the vertices the
+        span touches (one segment beyond it each side), k = 1 + max κ·o on
+        the convex side, e = the largest of θ·o (convex) and |o|·tan(|θ|/2)
+        (concave) (signed: left turns positive, left offsets negative) →
+        d ≤ (h − e) / k. A straight wall: h."""
+        if not self.curved or not self.section or len(self.points) < 3:
+            return h
+        pts, n = list(self.points), len(self.points)
+        segs = [math.dist(pts[i], pts[(i + 1) % n]) for i in range(n if self.closed else n - 1)]
+        reach = max(segs)
+        mid, half = 0.5 * (s0 + s1), 0.5 * abs(s1 - s0)
+        lo, hi = self.section
+        k, e, acc = 1.0, 0.0, 0.0
+        for i in range(n):
+            si = acc
+            if i < len(segs):
+                acc += segs[i]
+            if not self.closed and (i == 0 or i == n - 1):
+                continue
+            if abs(self.wrap(si, mid) - mid) > half + reach:
+                continue
+            a, b, c = pts[i - 1], pts[i], pts[(i + 1) % n]
+            l0, l1 = math.dist(a, b), math.dist(b, c)
+            if l0 <= 1e-12 or l1 <= 1e-12:
+                continue
+            th = math.atan2((b[0] - a[0]) * (c[1] - b[1]) - (b[1] - a[1]) * (c[0] - b[0]),
+                            (b[0] - a[0]) * (c[0] - b[0]) + (b[1] - a[1]) * (c[1] - b[1]))
+            kap = th / (0.5 * (l0 + l1))
+            for o in (lo, hi):
+                k = max(k, 1.0 + kap * o)
+                e = max(e, th * o if th * o > 0 else abs(o) * math.tan(abs(th) / 2))
+        return max(0.0, h - e) / k
+
+    def frame(self, q) -> tuple:
+        """(position along the wall, signed distance across it) of a design
+        point — the foot of q on the wall (curved: on its polyline; the
+        across sign as for a straight wall)."""
+        if not self.curved:
+            L = self.length or 1.0
+            ux, uy = (self.b[0] - self.a[0]) / L, (self.b[1] - self.a[1]) / L
+            dx, dy = q[0] - self.a[0], q[1] - self.a[1]
+            return dx * ux + dy * uy, dx * uy - dy * ux
+        best, acc = (math.inf, 0.0, 0.0), 0.0
+        ring = self._ring()
+        for a, b in zip(ring, ring[1:]):
+            dx, dy = b[0] - a[0], b[1] - a[1]
+            L2 = dx * dx + dy * dy
+            Ls = math.sqrt(L2)
+            t = 0.0 if L2 == 0 else max(0.0, min(1.0, ((q[0] - a[0]) * dx + (q[1] - a[1]) * dy) / L2))
+            d = math.dist((a[0] + t * dx, a[1] + t * dy), q)
+            if d < best[0] - 1e-12:
+                side = (q[0] - a[0]) * dy - (q[1] - a[1]) * dx
+                best = (d, acc + t * Ls, math.copysign(d, side))
+            acc += Ls
+        return self.wrap(best[1]), best[2]
 
     @staticmethod
     def from_dict(d) -> 'WallTarget':
         return WallTarget(str(d['source']), d.get('edge'), tuple(d['a']), tuple(d['b']),
                           float(d['length']), float(d.get('thickness') or 0.0),
                           bool(d.get('taper')), d.get('label', '') or '', float(d.get('min_length') or 0.0),
-                          tuple(d.get('attached') or ()))
+                          tuple(d.get('attached') or ()),
+                          tuple(tuple(q) for q in d.get('points') or ()), bool(d.get('closed')),
+                          tuple(d.get('section') or ()))
 
     def to_dict(self) -> dict:
-        return {'source': self.source, 'edge': self.edge, 'key': self.key, 'a': list(self.a),
-                'b': list(self.b), 'length': self.length, 'thickness': self.thickness,
-                'taper': self.taper, 'label': self.label, 'min_length': self.min_length,
-                'attached': list(self.attached)}
+        d = {'source': self.source, 'edge': self.edge, 'key': self.key, 'a': list(self.a),
+             'b': list(self.b), 'length': self.length, 'thickness': self.thickness,
+             'taper': self.taper, 'label': self.label, 'min_length': self.min_length,
+             'attached': list(self.attached)}
+        if self.curved:
+            d.update(points=[list(q) for q in self.points], closed=self.closed)
+            if self.section:
+                d['section'] = list(self.section)
+        return d
 
 
 # ---- opening shapes: opening_shape.py (shared, line for line, with the UI) ----
@@ -750,7 +879,7 @@ def _conversion(p, insts, tgs, openings, res):
         return None
     o = rec(k)
     if o.get('source') != p.wall.source or o.get('edge') != p.wall.edge or o.get('at') is None:
-        res.errors.append(f'the Designer opening {oid} is not on a straight wall a self-supporting closure can follow')
+        res.errors.append(f'the Designer opening {oid} is not on a wall a self-supporting closure can follow')
         return None
     k0 = k1 = k
     while k0 > 0 and rec(k0 - 1) is not None:
@@ -811,11 +940,8 @@ def plumb_track(insts, layers, source, xy0, k0) -> dict:
 
 
 def _edge_frame(t, q):
-    """(position along a straight wall target, signed distance across it) of a design point."""
-    L = t.length or 1.0
-    ux, uy = (t.b[0] - t.a[0]) / L, (t.b[1] - t.a[1]) / L
-    dx, dy = q[0] - t.a[0], q[1] - t.a[1]
-    return dx * ux + dy * uy, dx * uy - dy * ux
+    """(position along a wall target, signed distance across it) of a design point."""
+    return t.frame(q)
 
 
 def _plumb_misfit(at, off, width, t_len, thickness, bead, closed=False):
@@ -838,14 +964,13 @@ def _plumb_member(m, t, source, insts, bead, res, pre):
     if not act:
         return
     k0 = m.get('anchor', act[0])
-    L = t.length or 1.0
-    ux, uy = (t.b[0] - t.a[0]) / L, (t.b[1] - t.a[1]) / L
-    track = plumb_track(insts, range(len(insts)), source, (t.a[0] + ux * m['pos'], t.a[1] + uy * m['pos']), k0)
-    at = [_edge_frame(t, track[k][0])[0] for k in range(len(insts))]
+    track = plumb_track(insts, range(len(insts)), source, t.point_at(m['pos']), k0)
+    # (a loop: each position the representative nearest the opening's own)
+    at = [t.wrap(_edge_frame(t, track[k][0])[0], m['pos']) for k in range(len(insts))]
     for k in act:
         tk = t
         a_, off = _edge_frame(tk, track[k][0])
-        why = _plumb_misfit(a_, off, m['widths'][k] * track[k][1], tk.length, tk.thickness, bead)
+        why = _plumb_misfit(a_, off, m['widths'][k] * track[k][1], tk.length, tk.thickness, bead, tk.closed)
         if why:
             res.warnings.append(f'{pre}cannot stay vertical (plumb): at layer {k + 1} (z {insts[k].z_bottom:g}) {why} — '
                                 'it follows the wall instead')
@@ -915,7 +1040,8 @@ def _align_designer_openings(insts, openings, targets, sources, bead, per_layer,
                 t = (targets.get(insts[k].design_id) or {}).get(key) if o.get('at') is not None else None
                 if t is not None:
                     a_, off = _edge_frame(t, q)
-                    why = _plumb_misfit(a_, off, w, t.length, th or t.thickness, bead)
+                    a_ = t.wrap(a_, float(o['at']))
+                    why = _plumb_misfit(a_, off, w, t.length, th or t.thickness, bead, t.closed)
                     layer_moves[k] = (a_, w)
                 else:
                     rs = next((r for r in sources.get(insts[k].design_id) or () if r.get('source') == o['source']),
@@ -955,6 +1081,20 @@ def _at(m, k):
     return m['pos'] if a is None else a[k]
 
 
+def _curved_step(res, h0, p, tgs, positions):
+    """The largest jamb step along the wall the profile's openings may take
+    (WallTarget.step_limit over their span, the smallest over the designs
+    that have the wall): h0 on a straight wall; on a curved one less, so
+    its CONVEX face obeys Maximum Overhang h0 (said on the result)."""
+    if not positions:
+        return h0
+    s0, s1 = min(positions) - p.width / 2, max(positions) + p.width / 2
+    h = min([h0] + [t.step_limit(h0, s0, s1) for t in tgs.values()])
+    if h < h0 - 1e-12:
+        res.geometry['max_step'] = round(h, 6)
+    return h
+
+
 def _resolve_members(p, insts, tgs, bead, h, res, openings, alignment='follow', designer_moves=None):
     """Every opening of the profile (the master, its array clones, or the
     closure of a converted Designer opening): [{'pos', 'zb', 'widths',
@@ -968,6 +1108,7 @@ def _resolve_members(p, insts, tgs, bead, h, res, openings, alignment='follow', 
     (opening_shape.constrain); a set that is not printable is reported with
     the width / height that would be, and not generated."""
     wmin, lh = _wmin(bead, h), _lh(insts)
+    h0 = h
     members = []
     if p.source_opening:
         cv = _conversion(p, insts, tgs, openings, res)
@@ -976,6 +1117,8 @@ def _resolve_members(p, insts, tgs, bead, h, res, openings, alignment='follow', 
         k0, k1, o = cv
         zb, spring = insts[k0].z_bottom, insts[k1].z_top
         p = replace(p, position=float(o['at']), width=float(o['width']), z_bottom=zb)
+        h = _curved_step(res, h, p, tgs, [p.position])
+        wmin = _wmin(bead, h)
         cmin = OS.min_upper_fixed(p.width, p.upper, spring, lh, h, bead)
         if cmin is None:
             raise ProfileError(f'no self-supporting {_NAMES[p.upper]} closure for a {p.width:g} in clear width')
@@ -1011,8 +1154,9 @@ def _resolve_members(p, insts, tgs, bead, h, res, openings, alignment='follow', 
             res.hint = {'required_height': round(need, 4), 'available': round(avail, 4),
                         'missing': round(need - avail, 4)}
         widths = _shape_widths(p, zb, insts, tgs, wmin)
-        res.geometry = {'upper_height': round(c, 4), 'min_upper_height': round(cmin, 4), 'lower_depth': 0.0,
-                        'middle': round(spring - zb, 4), 'spring': round(spring - zb, 4), 'height': round(p.height, 4)}
+        res.geometry.update({'upper_height': round(c, 4), 'min_upper_height': round(cmin, 4), 'lower_depth': 0.0,
+                             'middle': round(spring - zb, 4), 'spring': round(spring - zb, 4),
+                             'height': round(p.height, 4)})
         members.append({'pos': p.position, 'zb': zb, 'widths': widths, 'skip': set(range(k0, k1 + 1)),
                         'label': 'opening', 'top_only': True})
         if alignment == 'plumb' and (k0, str(o['id'])) in (designer_moves or {}):
@@ -1021,6 +1165,8 @@ def _resolve_members(p, insts, tgs, bead, h, res, openings, alignment='follow', 
             members[-1]['anchor'] = k0
             _plumb_member(members[-1], tgs.get(insts[k0].design_id), p.wall.source, insts, bead, res, '')
     else:
+        h = _curved_step(res, h, p, tgs, [pos for pos, _ in p.members()])
+        wmin = _wmin(bead, h)
         p = p.completed(lh, h, bead)
         sd = p.shape_dict()
         ev = OS.evaluate(sd, lh, h, bead)
@@ -1031,9 +1177,9 @@ def _resolve_members(p, insts, tgs, bead, h, res, openings, alignment='follow', 
                         if v is not None}
             if res.hint:
                 res.hint['field'] = 'upper_height'
-        res.geometry = {'lower_depth': round(ev['d'], 4), 'middle': round(ev['m'], 4),
-                        'upper_height': round(ev['U'], 4), 'spring': round(ev['d'] + ev['m'], 4),
-                        'height': round(ev['H'], 4)}
+        res.geometry.update({'lower_depth': round(ev['d'], 4), 'middle': round(ev['m'], 4),
+                             'upper_height': round(ev['U'], 4), 'spring': round(ev['d'] + ev['m'], 4),
+                             'height': round(ev['H'], 4)})
         mems = p.members()
         for j, (pos, zb) in enumerate(mems):
             members.append({'pos': pos, 'zb': zb, 'widths': _shape_widths(p, zb, insts, tgs, wmin),
@@ -1062,6 +1208,10 @@ def _resolve_members(p, insts, tgs, bead, h, res, openings, alignment='follow', 
     # per member — fits the wall, every transition ≤ h, closed below the stack top
     for m in members:
         _member_checks(p, m, insts, tgs, bead, h, res, warn_fit=bool(p.source_opening))
+    if h < h0 - 1e-12:                              # (a curved host: say which overhang it is)
+        say = (f'maximum overhang {h0:g} in at the curved wall\'s convex face '
+               f'= {h:.3f} in along it')
+        res.errors = [e.replace(f'maximum overhang {h:g} in', say) for e in res.errors]
     res.members = [dict({'position': m['pos'], 'z_bottom': m['zb']},
                         **({'anchor_layer': m['anchor']} if m.get('at') is not None else {})) for m in members]
     return members, p
@@ -1072,6 +1222,15 @@ def _member_checks(p, m, insts, tgs, bead, h, res, warn_fit=False):
     pre = '' if lab == 'opening' else f'opening {lab}: '
     for d, t in tgs.items():                        # it must fit the wall, jambs kept
         jamb = 0.5 * t.thickness + JAMB_BEADS * bead
+        if t.closed:
+            # a LOOP has no ends: the opening must leave a pier of wall
+            if p.width > t.length - max(MIN_PIER_BEADS * bead, 2 * jamb) + 1e-9:
+                msg = (f'{pre}does not fit the wall ({t.length:.2f} in around): keep at least '
+                       f'{max(MIN_PIER_BEADS * bead, 2 * jamb):.2f} in of it')
+                if msg not in res.errors and msg not in res.warnings:
+                    (res.warnings if warn_fit else res.errors).append(msg)
+                break
+            continue
         if m['pos'] - p.width / 2 < jamb - 1e-9 or m['pos'] + p.width / 2 > t.length - jamb + 1e-9:
             msg = (f'{pre}does not fit the wall ({t.length:.2f} in): keep {jamb:.2f} in of wall beside it '
                    f'(centre {jamb + p.width / 2:.2f}–{t.length - jamb - p.width / 2:.2f} in)')
@@ -1088,7 +1247,7 @@ def _member_checks(p, m, insts, tgs, bead, h, res, warn_fit=False):
                 continue
             jamb = 0.5 * t.thickness + JAMB_BEADS * bead
             a = m['at'][k]
-            if a - w / 2 < jamb - 1e-9 or a + w / 2 > t.length - jamb + 1e-9:
+            if not t.closed and (a - w / 2 < jamb - 1e-9 or a + w / 2 > t.length - jamb + 1e-9):
                 msg = (f'{pre}vertical (plumb): at layer {k + 1} (z {insts[k].z_bottom:g}) it no longer lies on the wall '
                        f'with {jamb:.2f} in of jamb each side')
                 if msg not in res.errors:
@@ -1147,14 +1306,14 @@ def _opening_headers(p, res, members, insts, tgs, bead):
         t = tgs.get(inst.design_id)
         if t is None or t.length <= 0:
             continue
-        ux, uy = (t.b[0] - t.a[0]) / t.length, (t.b[1] - t.a[1]) / t.length
+        ux, uy = t.tangent_at(_at(m, last + 1))       # (a curved wall: its direction at the opening)
         hs = p.header_settings(t.thickness, bead)
         sc = inst.transform.scale or 1.0
         hid = f'{p.id}-header' + (f'-{j + 1}' if len(members) > 1 else '')
         # (a header is written in its layer's LOCAL coordinates — those its
         # placement places: the canonical design point, moved by the
         # whole-layer architectural scale of Preserve physical dimensions)
-        hx, hy = _design_to_local(inst, (t.a[0] + ux * _at(m, last + 1), t.a[1] + uy * _at(m, last + 1)))
+        hx, hy = _design_to_local(inst, t.point_at(_at(m, last + 1)))
         out.append(Header(hid, inst.section_index, inst.index - first[inst.section_index],
                           hx, hy, math.degrees(math.atan2(uy, ux)),
                           p.width / sc, hs['bearing'], hs['depth'], hs['thickness'], snap=True,
@@ -1179,13 +1338,23 @@ def _check_spacing(entries, insts, tgs_of, bead, name):
     later owner reports it; BOTH openings are marked)."""
     by = {}
     for k, lo, hi, ow in entries:
+        t = tgs_of(insts[k].design_id)
+        if t is not None and t.closed and t.length > 0:
+            # a LOOP (curved wall): positions in [0, L), gaps measured both ways round
+            sh = math.floor(lo / t.length) * t.length
+            lo, hi = lo - sh, hi - sh
         by.setdefault(k, []).append((lo, hi, ow))
+
+    def _loop(k):
+        t = tgs_of(insts[k].design_id)
+        return t.length if t is not None and t.closed else None
     worst = {}                                          # pair → (gap, layer, pier)
     shared, vert = set(), {}
     for k in sorted(by):
         row = sorted(by[k])
         t = tgs_of(insts[k].design_id)
         pier = max(MIN_PIER_BEADS * bead, t.min_length if t else 0.0)
+        Lp = _loop(k)
         for j, (lo0, hi0, a) in enumerate(row):
             for lo1, hi1, b in row[j + 1:]:
                 if a == b or (a[0] == -1 and b[0] == -1):      # (two Designer openings: the Designer's own business)
@@ -1193,12 +1362,18 @@ def _check_spacing(entries, insts, tgs_of, bead, name):
                 pr = (min(a, b), max(a, b))
                 shared.add(pr)
                 gap = lo1 - hi0
+                if Lp is not None:
+                    gap = min(gap, lo0 + Lp - hi1)
                 if pr not in worst or gap < worst[pr][0]:
                     worst[pr] = (gap, k, pier)
         for lo0, hi0, a in by.get(k + 1, ()):
+            Lp = _loop(k)
             for lo1, hi1, b in row:
                 pr = (min(a, b), max(a, b))
-                if a != b and not (a[0] == -1 and b[0] == -1) and lo0 < hi1 - 1e-9 and lo1 < hi0 - 1e-9 and pr not in vert:
+                hit = lo0 < hi1 - 1e-9 and lo1 < hi0 - 1e-9
+                if Lp is not None and not hit:
+                    hit = any(lo0 + e < hi1 - 1e-9 and lo1 < hi0 + e - 1e-9 for e in (-Lp, Lp))
+                if a != b and not (a[0] == -1 and b[0] == -1) and hit and pr not in vert:
                     vert[pr] = k
     out = []
     for pr, (gap, k, pier) in sorted(worst.items()):
@@ -1300,8 +1475,7 @@ def apply_profiles(resolved, profiles, targets, bead, max_overhang, sources=None
         tgs = _targets_for(p, insts, targets)
         if not tgs:
             res.valid = False
-            res.errors.append(f'wall {p.wall.key} is not a straight wall of any design in the stack '
-                              '(V1: straight walls only)')
+            res.errors.append(f'wall {p.wall.key} is not a wall of any design in the stack')
             continue
         res.wall = next(iter(tgs.values())).to_dict()
         missing = [d for d in dict.fromkeys(i.design_id for i in insts) if d not in tgs]
@@ -1475,7 +1649,7 @@ def _emit_openings(pending, insts, per_layer, bead, h, profiles, sources, openin
                     per_layer[k].append(('opening', w.source, w.edge, _r(_at(m, k)), _r(v), p.id))
             wts = [0.0 if k in m['skip'] else v for k, v in enumerate(m['widths'])] if m.get('top_only') else m['widths']
             last = max((k for k, v in enumerate(m['widths']) if v > 0), default=-1)
-            for k, w_, al in _transition_layers(insts, wts, tgs, bead, h):
+            for k, w_, al in _transition_layers(insts, wts, tgs, bead, res.geometry.get('max_step', h)):
                 if m.get('top_only') and k < last:
                     continue                            # (below a converted rectangle: authored, untouched)
                 th = (tgs.get(insts[k].design_id).thickness if tgs.get(insts[k].design_id) else 0.0)

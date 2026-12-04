@@ -60,7 +60,7 @@ import copy
 import json
 import math
 
-OPEN_TYPES = ('LinePath', 'QuadBezierPath', 'ExplicitPath')
+OPEN_TYPES = ('LinePath', 'QuadBezierPath', 'CubicBezierPath', 'ExplicitPath')
 ID = (1.0, 0.0, 0.0)
 
 
@@ -74,7 +74,7 @@ def _apply(t, p):
 
 def _ends(d):
     t = d.get('type', 'ExplicitPath')
-    if t in ('LinePath', 'QuadBezierPath'):
+    if t in ('LinePath', 'QuadBezierPath', 'CubicBezierPath'):
         return tuple(d['start']), tuple(d['end'])
     pts = d.get('control_points', d.get('points')) or []
     return (tuple(pts[0]), tuple(pts[-1])) if len(pts) >= 2 else None
@@ -152,7 +152,7 @@ def _centreline(d):
     from app import _deserialise_path
     p = _deserialise_path(d)
     t = d.get('type', 'ExplicitPath')
-    n = 4096 if t in ('CirclePath', 'EllipsePath', 'QuadBezierPath') else 64
+    n = 4096 if t in ('CirclePath', 'EllipsePath', 'QuadBezierPath', 'CubicBezierPath') else 64
     try:
         pts = [(q.x, q.y) for q in p.sample_points(n)]
     except TypeError:
@@ -240,6 +240,9 @@ def _transform_record(d, m):
         d['start'], d['end'] = P(d['start']), P(d['end'])
     elif t == 'QuadBezierPath':
         d['start'], d['end'], d['control'] = P(d['start']), P(d['end']), P(d['control'])
+    elif t == 'CubicBezierPath':                     # (control points move with the map: exact for similarities)
+        d['start'], d['end'] = P(d['start']), P(d['end'])
+        d['control1'], d['control2'] = P(d['control1']), P(d['control2'])
     elif t == 'CirclePath':
         d['cx'], d['cy'] = P((d['cx'], d['cy']))
         d['radius'] = d['radius'] * k

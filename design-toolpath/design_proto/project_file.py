@@ -400,7 +400,7 @@ def validate(project, check_document=None) -> tuple[dict, dict, list]:
 # derived (the backend never reads them) and recomputed by the Designer on
 # load; they are not stored. Kept: an ExplicitPath without control points
 # (its points ARE the shape) and an InsetPath (its frozen shape).
-PARAMETRIC = ('LinePath', 'CirclePath', 'EllipsePath', 'RectanglePath', 'QuadBezierPath')
+PARAMETRIC = ('LinePath', 'CirclePath', 'EllipsePath', 'RectanglePath', 'QuadBezierPath', 'CubicBezierPath')
 
 
 def _derived_points(rec, resolved=None) -> bool:

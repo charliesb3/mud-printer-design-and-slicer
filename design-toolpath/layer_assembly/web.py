@@ -485,8 +485,7 @@ def _tag_profile_findings(report, res, assembly, presults, targets, bead):
             t = (targets.get(here.design_id) or {}).get(p.wall.key)
             if t is None or t.length <= 0:
                 continue
-            u = ((t.b[0] - t.a[0]) / t.length, (t.b[1] - t.a[1]) / t.length)
-            c = (t.a[0] + u[0] * at, t.a[1] + u[1] * at)
+            c = t.point_at(at)                      # (the opening's centre on its wall, straight or curved)
             if math.dist(c, f.local_centre) <= (width.get(pid) or p.width) / 2 + t.thickness + 2 * bead + f.span / 2:
                 f.profile = pid
                 break

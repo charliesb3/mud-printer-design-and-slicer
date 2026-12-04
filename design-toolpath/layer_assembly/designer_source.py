@@ -210,8 +210,9 @@ class DesignerSource:
         return moves, info, e[1].identity
 
     def walls(self, design_id):
-        """The design's STRAIGHT walls — what an Assembly profile can target
-        (design_proto/profile_cuts.straight_walls). Wall Group designs: the
+        """The design's walls an Assembly profile can target — straight walls
+        and (openings only) curved walls (design_proto/profile_cuts.
+        wall_targets). Wall Group designs: the
         ARCHITECTURE only (2026-10-11 — Assembly opening validation never
         depends on the Wall Systems): from the architecture composition,
         without a construction minimum (`min_length` 0: the architectural pier
@@ -219,13 +220,27 @@ class DesignerSource:
         minimum is checked after generation (construction_walls)."""
         self._fresh()
         if design_id not in self._walls:
-            from profile_cuts import straight_walls
+            from profile_cuts import wall_targets
             if self.architectural(design_id):
                 self._walls[design_id] = [dict(w, min_length=0.0)
-                                          for w in straight_walls(self.env_lib.document(design_id))]
+                                          for w in wall_targets(self.env_lib.document(design_id))]
             else:
-                self._walls[design_id] = straight_walls(self.lib.document(design_id))
+                self._walls[design_id] = wall_targets(self.lib.document(design_id))
+            self._sections(design_id, self._walls[design_id])
         return self._walls[design_id]
+
+    def _sections(self, design_id, targets):
+        """Each CURVED target's wall SECTION (profile_cuts.wall_section) from
+        the Designer's resolved wall of its architectural envelope — where its
+        convex face lies (the opening's Maximum Overhang is judged there)."""
+        curved = [w for w in targets if w.get('points')]
+        if not curved:
+            return
+        from profile_cuts import wall_section
+        env = self.envelope(design_id).diagnostics['envelope']
+        for w in curved:
+            w['section'] = wall_section((env.walls or {}).get(w['source']), w.get('closed'), w['points'],
+                                        env.bead_width)
 
     def architectural(self, design_id) -> bool:
         """A Wall Group design (its constructions are the project's Wall
@@ -243,14 +258,16 @@ class DesignerSource:
             return False
 
     def construction_walls(self, design_id):
-        """The straight walls with their CONSTRUCTION's printable minimum
+        """The wall targets with their CONSTRUCTION's printable minimum
         (`min_length`: 2 × thickness for generated constructions) — the Wall
         Systems workspace's final construction check."""
-        from profile_cuts import straight_walls
-        return straight_walls(self.lib.document(design_id))
+        from profile_cuts import wall_targets
+        out = wall_targets(self.lib.document(design_id))
+        self._sections(design_id, out)
+        return out
 
     def openings(self, design_id):
-        """The design's authored OPENINGS on straight walls (id, source, edge,
+        """The design's authored OPENINGS on wall targets (id, source, edge,
         at, width) — what a 'Convert to self-supporting opening' refers to
         (design_proto/profile_cuts.designer_openings)."""
         self._fresh()

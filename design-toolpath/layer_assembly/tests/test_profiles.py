@@ -158,7 +158,7 @@ def test_wall_absent_from_a_design_is_reported_not_lost():
     assert rep[0].valid and any('absent from design(s) B' in w for w in rep[0].warnings)
     assert all(not i.cuts for i in res.instances if i.design_id == 'B')
     _, rep = _run([OpeningProfile('P', WallRef('X'), 60, 0, 72, 24)])
-    assert not rep[0].valid and 'not a straight wall' in rep[0].errors[0]
+    assert not rep[0].valid and 'not a wall of any design' in rep[0].errors[0]
 
 
 def test_only_open_straight_walls_taper():

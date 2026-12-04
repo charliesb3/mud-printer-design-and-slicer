@@ -11,9 +11,12 @@ exist, and no geometry is generated here:
       → an ordinary Opening record on the source path: clear width `width`,
         centred at the point `at` inches along the straight wall / edge (from
         its start), projected onto the processed source polyline (Corner R
-        included) for `center_s`. The existing opening machinery cuts the
-        WHOLE wall assembly (every face, lattice, Wall System construction)
-        and closes the cut faces with the normal end caps.
+        included) for `center_s`. A CURVED wall (curved_walls): `at` IS the
+        arc length along its processed source polyline — the Designer's own
+        opening frame, so position and width are measured along the curve.
+        The existing opening machinery cuts the WHOLE wall assembly (every
+        face, lattice, Wall System construction) and closes the cut faces
+        with the normal end caps.
   {'op': 'extent', 'source', 'edge': None, 'end', 'retained', 'profile'}
       → the straight open wall's `end` ('start' | 'end') moved so `retained`
         inches survive (its free end is an ordinary free end: normal caps,
@@ -45,11 +48,13 @@ exist, and no geometry is generated here:
         profiles._align_designer_openings): the same world position on every
         layer of a transformed stack. Applied first (on the authored design).
 
-STRAIGHT WALLS (straight_walls): what a profile can target in V1 —
-  LinePath (whole wall, taperable), an open ExplicitPath whose points are
-  collinear (whole wall, taperable), every edge of a RectanglePath and every
-  segment of other ExplicitPaths (openings only). Curves are not targets
-  (curved / unwrapped elevations are not supported yet).
+WALL TARGETS (wall_targets): what a profile can target —
+  STRAIGHT WALLS (straight_walls): LinePath (whole wall, taperable), an open
+  ExplicitPath whose points are collinear (whole wall, taperable), every edge
+  of a RectanglePath and every segment of other ExplicitPaths (openings only);
+  CURVED WALLS (curved_walls, 2026-10-21): a whole CirclePath / EllipsePath /
+  QuadBezierPath / CubicBezierPath (openings only), its coordinate the arc length along its
+  processed source polyline (closed: wrapping through the seam).
 
 Order (layer_design.DesignLibrary.transformed): document (inheritance)
 → apply_cuts (extents → openings / transitions → planes → removed sources)
@@ -178,6 +183,74 @@ def straight_walls(doc) -> list:
     return out
 
 
+CURVED = ('CirclePath', 'EllipsePath', 'QuadBezierPath', 'CubicBezierPath')
+
+
+def _curved(d) -> bool:
+    return d is not None and d.get('type') in CURVED
+
+
+def curved_walls(doc) -> list:
+    """The design's CURVED walls (opening targets, 2026-10-21), design
+    coordinates: the whole source, its coordinate the arc length along the
+    processed source polyline (`points`; closed: wraps through the seam) —
+    the frame the Designer's own openings use, so an Assembly opening on a
+    curve is an ordinary Designer opening at that arc length."""
+    th = _thicknesses(doc)
+    kind = {str(m): ws.get('type') for ws in doc.get('wall_systems') or [] for m in ws.get('members') or []}
+    out = []
+    for d in doc.get('source_paths') or []:
+        sid = d.get('id')
+        if not sid or not _curved(d) or d.get('visible') is False:
+            continue
+        try:
+            pts, closed = _processed(d, doc)
+        except Exception:
+            continue
+        pts = [(q.x, q.y) for q in pts]
+        ring = pts + ([pts[0]] if closed else [])
+        L = sum(math.dist(a, b) for a, b in zip(ring, ring[1:]))
+        if len(pts) < 2 or L <= 1e-9:
+            continue
+        out.append({'source': sid, 'edge': None, 'a': [pts[0][0], pts[0][1]], 'b': [ring[-1][0], ring[-1][1]],
+                    'length': L, 'thickness': float(th.get(sid, 0.0)), 'taper': False,
+                    'min_length': GENERATED_MIN_THICKNESS * float(th.get(sid, 0.0))
+                    if kind.get(sid) in GENERATED else 0.0,
+                    'label': d.get('label') or sid, 'attached': [],
+                    'points': [[q[0], q[1]] for q in pts], 'closed': bool(closed)})
+    return out
+
+
+def wall_section(wall, closed, pts, bead) -> list:
+    """[lo, hi] — where the wall's outermost BEAD CENTRES lie across a
+    curved target, as signed offsets from its reference (source) line in the
+    WallTarget frame (profiles.WallTarget.frame: left of the wall's direction
+    negative), from the Designer's own effective wall (`wall`: {thickness,
+    align}, envelope.Envelope.walls) and its face rule (WallSpec.offsets).
+    A curved wall's jamb steps are longest on its convex side: the opening
+    validation judges Maximum Overhang there (WallTarget.step_limit). A
+    single-bead wall (no thickness): its reference line."""
+    from model import Vec2, WallSpec
+    th = float((wall or {}).get('thickness') or 0.0)
+    if th <= 1e-9:
+        return [0.0, 0.0]
+    faces = [o.distance for o in WallSpec(th, (wall or {}).get('align') or 'auto').offsets(
+        'x', bool(closed), [Vec2(q[0], q[1]) for q in pts])]
+    if len(faces) == 1:                            # an aligned wall: its reference is the other face
+        faces.append(0.0)
+    lo, hi = sorted(-f for f in faces)             # (Designer offsets: left positive)
+    half = 0.5 * float(bead)
+    if hi - lo <= 2 * half:
+        return [0.5 * (lo + hi)] * 2
+    return [lo + half, hi - half]
+
+
+def wall_targets(doc) -> list:
+    """Every wall an Assembly profile can target: the straight walls and the
+    curved ones (openings only)."""
+    return straight_walls(doc) + curved_walls(doc)
+
+
 def designer_openings(doc) -> list:
     """The design's own (authored) OPENINGS as an Assembly profile can refer
     to them: id, source, the straight wall edge it lies on (None index = a
@@ -203,7 +276,11 @@ def designer_openings(doc) -> list:
                        length=sum(a.dist(b) for a, b in zip(ring, ring[1:])))   # (any wall: its centre point)
         except Exception:
             q = None
-        if q is not None:
+        if q is not None and _curved(d):
+            # (a curved wall: its coordinate is the arc length itself)
+            rec.update(edge=None, at=rec['center_s'] % rec['length'] if rec.get('closed') else rec['center_s'],
+                       point=[q[0], q[1]])
+        elif q is not None:
             for k, a, b in _edges(d):
                 L = math.dist(a, b)
                 if L <= 1e-9:
@@ -387,6 +464,13 @@ def apply_cuts(doc, cuts) -> tuple:
             # (a probe / cut placed directly by arc length on the processed
             # source polyline — any wall, curved too)
             s = float(c['center_s'])
+        elif c.get('edge') is None and _curved(d0) and _curved(d):
+            # a CURVED wall target: `at` is already the arc length along the
+            # processed source polyline (curved_walls); closed → wraps
+            pts, closed = _processed(d, out)
+            ring = list(pts) + ([pts[0]] if closed else [])
+            L = sum(a.dist(b) for a, b in zip(ring, ring[1:]))
+            s = float(c['at']) % L if closed and L > 0 else float(c['at'])
         else:
             e = _edge(d0, c.get('edge')) if d0 is not None else None
             if e is None or d is None:
@@ -754,7 +838,8 @@ def _cut_one(out, srcs, d, sid, pts, closed, ivs, L, c, removed, r) -> str:
             if piece.get('type') == 'LinePath':
                 piece['start'], piece['end'] = kept[0], kept[-1]
             else:
-                for key in ('cx', 'cy', 'radius', 'rx', 'ry', 'start', 'end', 'control', 'x', 'y', 'w', 'h'):
+                for key in ('cx', 'cy', 'radius', 'rx', 'ry', 'start', 'end', 'control', 'control1', 'control2',
+                            'x', 'y', 'w', 'h'):
                     piece.pop(key, None)
                 piece.update({'type': 'ExplicitPath', 'control_points': kept, 'points': kept, 'closed': False,
                               'corner_radius': 0.0})
