@@ -11,6 +11,9 @@ on:
       - ".github/workflows/tablet-apk.yml"
   workflow_dispatch:
 
+permissions:
+  contents: write   # to publish the latest build as a pre-release
+
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -79,3 +82,15 @@ jobs:
         with:
           name: mudprinter-tablet-apk
           path: out/
+
+      # A fixed pre-release, replaced on every build, so the newest file is
+      # always at the same link, e.g.
+      # https://github.com/charliesb3/mud-printer-design-and-slicer/releases/tag/tablet-latest
+      - name: Publish as pre-release "tablet-latest"
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release delete tablet-latest --yes --cleanup-tag || true
+          gh release create tablet-latest out/MudPrinter.apk --prerelease \
+            --target "$GITHUB_SHA" --title "Tablet app, latest build" \
+            --notes "Built from ${GITHUB_SHA::7} on branch ${GITHUB_REF_NAME}. Not yet tested on hardware."

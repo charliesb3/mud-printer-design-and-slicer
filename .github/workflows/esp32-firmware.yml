@@ -16,6 +16,9 @@ on:
 env:
   FLUIDNC_TAG: v4.1.1
 
+permissions:
+  contents: write   # to publish the latest build as a pre-release
+
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -74,3 +77,15 @@ jobs:
         with:
           name: mudprinter-esp32-firmware
           path: out/
+
+      # A fixed pre-release, replaced on every build, so the newest file is
+      # always at the same link, e.g.
+      # https://github.com/charliesb3/mud-printer-design-and-slicer/releases/tag/esp32-firmware-latest
+      - name: Publish as pre-release "esp32-firmware-latest"
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release delete esp32-firmware-latest --yes --cleanup-tag || true
+          gh release create esp32-firmware-latest out/mudprinter-esp32-merged.bin out/firmware.bin out/littlefs.bin out/config.yaml --prerelease \
+            --target "$GITHUB_SHA" --title "ESP32 firmware, latest build" \
+            --notes "Built from ${GITHUB_SHA::7} on branch ${GITHUB_REF_NAME}. Not yet tested on hardware."
