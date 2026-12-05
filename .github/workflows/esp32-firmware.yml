@@ -48,17 +48,21 @@ jobs:
         run: |
           pip install -q -r requirements.txt
           pio run -e wifi
+          # keep the app images: the buildfs run below rebuilds the build folder
+          mkdir -p ../stage
+          cp .pio/build/wifi/bootloader.bin .pio/build/wifi/partitions.bin .pio/build/wifi/firmware.bin ../stage/
           pio run -e wifi -t buildfs
+          cp .pio/build/wifi/littlefs.bin ../stage/
 
       - name: Merge into one image
         working-directory: fluidnc
         run: |
-          B=.pio/build/wifi
+          B=../stage
           BOOT_APP0=$(find ~/.platformio/packages -name boot_app0.bin | head -1)
           FS_START=$(awk -F, '/spiffs/ {gsub(/ /,"",$4); print $4}' min_littlefs.csv)
           pip install -q esptool
-          python -m esptool --chip esp32 merge_bin -o mudprinter-esp32-merged.bin \
-            --flash_mode dio --flash_size 4MB \
+          python -m esptool --chip esp32 merge-bin -o mudprinter-esp32-merged.bin \
+            --flash-mode dio --flash-size 4MB \
             0x1000 $B/bootloader.bin 0x8000 $B/partitions.bin 0xe000 "$BOOT_APP0" \
             0x10000 $B/firmware.bin "$FS_START" $B/littlefs.bin
           mkdir -p ../out
