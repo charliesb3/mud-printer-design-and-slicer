@@ -29,6 +29,14 @@ yet run against the real ESP32.
 7. The top bar shows the address for the Mac, e.g. `http://192.168.1.50:8000`.
    Type that into the Mac's browser.
 
+## Opening it on a Mac
+
+Double-click `Open Mud Printer (Tablet).command` (in `~/projects` on the
+iMac; for another Mac, copy it from `tablet-app/mac/` into its projects
+folder). It finds the tablet on the current Wi-Fi, remembers the address, and
+opens the controller in a Chrome app window. The app must be open on the
+tablet.
+
 ## Networks (the machine is off-grid)
 
 Normally there is no shop Wi-Fi. Two ways, both supported:
