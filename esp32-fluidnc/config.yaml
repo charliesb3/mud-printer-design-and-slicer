@@ -15,7 +15,7 @@ board: ESP32 DevKit V1 + screw breakout
 name: Mud Printer
 meta: mud-printer-design-and-slicer esp32-fluidnc/config.yaml
 
-report_inches: true          # status reports in inches, like the rest of the system
+report_inches: false         # status in mm, as GRBL $13=0 did; the controller converts to inches
 junction_deviation_mm: 0.02  # (from GRBL $11=0.020)
 arc_tolerance_mm: 0.002      # (from GRBL $12)
 planner_blocks: 32

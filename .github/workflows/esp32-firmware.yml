@@ -29,6 +29,10 @@ jobs:
         run: |
           cp esp32-fluidnc/firmware/MudZ.cpp fluidnc/FluidNC/src/MudZ.cpp
           cp esp32-fluidnc/config.yaml fluidnc/FluidNC/data/config.yaml
+          # FluidNC tracks the platform's git master; pin a release so the
+          # build does not change under us (master's newer toolchain broke stdfs).
+          sed -i 's#^platform = https://github.com/platformio/platform-espressif32.git$#platform = https://github.com/platformio/platform-espressif32.git\#v6.10.0#' fluidnc/platformio.ini
+          grep -n "^platform = " fluidnc/platformio.ini
 
       - uses: actions/setup-python@v5
         with:
@@ -37,12 +41,12 @@ jobs:
       - uses: actions/cache@v4
         with:
           path: ~/.platformio
-          key: pio-${{ env.FLUIDNC_TAG }}
+          key: pio-${{ env.FLUIDNC_TAG }}-esp32-6.10.0
 
       - name: Build firmware and filesystem
         working-directory: fluidnc
         run: |
-          pip install -q platformio
+          pip install -q -r requirements.txt
           pio run -e wifi
           pio run -e wifi -t buildfs
 
