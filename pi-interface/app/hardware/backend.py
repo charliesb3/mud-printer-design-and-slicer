@@ -155,4 +155,7 @@ def create_backend(kind: str, pwm_frequency_hz: float) -> HardwareBackend:
         return MockBackend()
     if kind == "none":
         return NoHardwareBackend()
-    raise ValueError(f"HARDWARE_BACKEND must be none, mock or gpio (got {kind!r})")
+    if kind == "fluidnc":
+        from .fluidnc_backend import FluidNCZBackend
+        return FluidNCZBackend()
+    raise ValueError(f"HARDWARE_BACKEND must be none, mock, gpio or fluidnc (got {kind!r})")

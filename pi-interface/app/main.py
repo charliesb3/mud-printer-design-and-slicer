@@ -22,7 +22,7 @@ from . import config, hardware, sdnotify, z_calibration, z_mode, z_setting
 from .api import http as http_module
 from .api.ws import ConnectionManager
 from .grbl.communicator import GRBLCommunicator
-from .grbl.transport import SerialTransport
+from .grbl.transport import SerialTransport, TCPTransport
 from .state import AppState
 
 logging.basicConfig(
@@ -55,6 +55,9 @@ async def lifespan(app: FastAPI):
         event=app_state.add_hw_event,
         z_duty=effective_z_duty,
     )
+    if hasattr(app_state.hardware.backend, "attach"):
+        # FluidNC: Z commands go to the ESP32 over the same link as G-code
+        app_state.hardware.backend.attach(lambda cmd: communicator.send_command(cmd, timeout=2.0))
     app_state.hardware.start()
     log.info("Hardware backend: %s (manual Z %s)", app_state.hardware.backend.name,
              f"duty {config.Z_PWM_DUTY:.2f}" if config.Z_PWM_DUTY > 0 else "DISABLED: Z_PWM_DUTY not set")
@@ -117,11 +120,16 @@ async def _connection_loop() -> None:
             await asyncio.sleep(1.0)
             continue
 
-        log.info("Attempting GRBL connection on %s ...", config.SERIAL_PORT)
-        transport = SerialTransport(config.SERIAL_PORT, config.BAUD_RATE)
+        if config.CONTROLLER_LINK == "tcp":
+            where = f"{config.FLUIDNC_HOST}:{config.FLUIDNC_PORT}"
+            transport = TCPTransport(config.FLUIDNC_HOST, config.FLUIDNC_PORT)
+        else:
+            where = config.SERIAL_PORT
+            transport = SerialTransport(config.SERIAL_PORT, config.BAUD_RATE)
+        log.info("Attempting GRBL connection on %s ...", where)
         try:
             await transport.connect()
-            log.info("GRBL serial port opened")
+            log.info("GRBL link opened (%s)", where)
             await communicator.start(transport)
             # Wait for the communicator's tasks to exit (they exit on disconnect)
             if communicator._read_task:
@@ -131,7 +139,7 @@ async def _connection_loop() -> None:
                     pass
         except Exception as exc:
             log.info("Cannot connect to GRBL (%s): %s — retrying in %ds",
-                     config.SERIAL_PORT, exc, config.RECONNECT_INTERVAL_S)
+                     where, exc, config.RECONNECT_INTERVAL_S)
             app_state.mark_disconnected()
             try:
                 await transport.close()

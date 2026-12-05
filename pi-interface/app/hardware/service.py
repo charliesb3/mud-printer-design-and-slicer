@@ -83,6 +83,9 @@ class HardwareService:
             if self.remote.is_pressed(key):
                 self.z.refresh(source)
         self.z.tick()
+        keepalive = getattr(self.backend, "keepalive", None)
+        if keepalive is not None:      # FluidNC: refresh the ESP32's Z dead-man
+            keepalive()
 
     async def _transition(self, t: Transition) -> None:
         ch = t.channel

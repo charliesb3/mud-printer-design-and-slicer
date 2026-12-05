@@ -11,6 +11,13 @@ load_dotenv()
 SERIAL_PORT: str = os.getenv("SERIAL_PORT", "/dev/ttyUSB0")
 BAUD_RATE: int = int(os.getenv("BAUD_RATE", "115200"))
 
+# How the controller reaches the motion board:
+#   "serial" = Arduino Uno / GRBL over USB (SERIAL_PORT, BAUD_RATE) — the Pi setup
+#   "tcp"    = ESP32 / FluidNC over Wi-Fi (FLUIDNC_HOST, FLUIDNC_PORT) — the tablet setup
+CONTROLLER_LINK: str = os.getenv("CONTROLLER_LINK", "serial").strip().lower()
+FLUIDNC_HOST: str = os.getenv("FLUIDNC_HOST", "mudprinter.local")
+FLUIDNC_PORT: int = int(os.getenv("FLUIDNC_PORT", "23"))
+
 # Jog configuration
 #
 # JOG_SPEED_MM_MIN is the DEFAULT jog speed at startup. The operator can

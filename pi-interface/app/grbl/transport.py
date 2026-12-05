@@ -143,3 +143,67 @@ class SerialTransport(GRBLTransport):
                 self._serial.close()
             except Exception:
                 pass
+
+
+class TCPTransport(GRBLTransport):
+    """
+    FluidNC over Wi-Fi: its Telnet data port (default 23) is a plain TCP line
+    stream that speaks the same GRBL protocol as the Uno's serial port (ok /
+    error:N / <status> / ALARM:N / [MSG:...], real-time bytes ? ! ~ 0x85 0x18).
+
+    One asyncio connection; writes are serialized with a lock for the same
+    reason as SerialTransport (a real-time byte must never land inside a line).
+    """
+
+    def __init__(self, host: str, port: int = 23, connect_timeout_s: float = 5.0) -> None:
+        self._host = host
+        self._port = port
+        self._connect_timeout_s = connect_timeout_s
+        self._reader: asyncio.StreamReader | None = None
+        self._writer: asyncio.StreamWriter | None = None
+        self._write_lock = asyncio.Lock()
+        self._open = False
+
+    async def connect(self) -> None:
+        self._reader, self._writer = await asyncio.wait_for(
+            asyncio.open_connection(self._host, self._port), timeout=self._connect_timeout_s)
+        self._open = True
+
+    async def read_line(self) -> str | None:
+        assert self._reader is not None
+        while self._open:
+            try:
+                raw = await self._reader.readline()
+            except (ConnectionError, OSError):
+                raw = b""
+            if not raw:                       # EOF: connection lost
+                self._open = False
+                return None
+            line = raw.decode("utf-8", errors="replace").strip()
+            if line:
+                return line
+        return None
+
+    async def _write(self, data: bytes) -> None:
+        assert self._writer is not None
+        async with self._write_lock:
+            self._writer.write(data)
+            await self._writer.drain()
+
+    async def write_line(self, line: str) -> None:
+        await self._write((line.strip() + "\n").encode("ascii", errors="replace"))
+
+    async def write_raw(self, data: bytes) -> None:
+        await self._write(data)
+
+    def is_open(self) -> bool:
+        return self._open and self._writer is not None and not self._writer.is_closing()
+
+    async def close(self) -> None:
+        self._open = False
+        if self._writer is not None:
+            try:
+                self._writer.close()
+                await self._writer.wait_closed()
+            except Exception:
+                pass
