@@ -65,13 +65,20 @@ public class MainActivity extends AppCompatActivity {
         web.getSettings().setJavaScriptEnabled(true);
         web.getSettings().setDomStorageEnabled(true);
         web.setWebViewClient(new WebViewClient() {
+            private boolean pageError = false;
+            @Override
+            public void onPageStarted(WebView v, String url, android.graphics.Bitmap icon) {
+                pageError = false;
+            }
             @Override
             public void onReceivedError(WebView v, WebResourceRequest r, WebResourceError e) {
-                if (r.isForMainFrame()) { loaded = false; retrySoon(); }
+                if (r.isForMainFrame()) { pageError = true; loaded = false; }
             }
             @Override
             public void onPageFinished(WebView v, String url) {
-                if (url.startsWith("http://127.0.0.1")) loaded = true;   // not the "Starting…" placeholder
+                // only the real controller page counts, not the "Starting…"
+                // placeholder or an error page; until then retrySoon() keeps trying
+                if (url.startsWith("http://127.0.0.1") && !pageError) loaded = true;
             }
         });
         root.addView(web, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1));
