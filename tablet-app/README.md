@@ -29,6 +29,23 @@ yet run against the real ESP32.
 7. The top bar shows the address for the Mac, e.g. `http://192.168.1.50:8000`.
    Type that into the Mac's browser.
 
+## Networks (the machine is off-grid)
+
+Normally there is no shop Wi-Fi. Two ways, both supported:
+- **Tablet hotspot (preferred):** turn on the Galaxy Tab's Mobile Hotspot and
+  join the ESP32 to it (ESP32 panel > Join). The Mac joins the hotspot too.
+  Everyone gets internet over the tablet's 4G, so updates still work.
+- **ESP32's own network:** if the ESP32 can't find the Wi-Fi it was told to
+  join, it falls back to its own `FluidNC` network (192.168.0.1). The tablet
+  joins that; Android keeps using 4G for the internet.
+Use **Find ESP32** after any network change.
+
+## Updating the ESP32 (no cable)
+
+On the page's **ESP32 controller** panel: **Update ESP32 settings** (config
+changes, seconds) or **Update ESP32 firmware** (about a minute). Both take the
+newest build from GitHub and are refused while a job runs or the machine moves.
+
 ## Updating
 
 Same steps 1–3 at the same link: it installs over the old app and keeps its

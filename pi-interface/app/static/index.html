@@ -492,6 +492,33 @@
       </div>
     </div>
 
+    <!-- ESP32 (FluidNC) over Wi-Fi: address, shop Wi-Fi, updates. Tablet setup only. -->
+    <div class="section span-all" id="esp32-panel" hidden>
+      <div class="diag-title">ESP32 controller</div>
+      <div class="printer-grid">
+        <label>Address</label><span id="esp32-host">—</span>
+        <label>Link</label><span id="esp32-link">—</span>
+      </div>
+      <div class="controls-row compact">
+        <button class="ctrl-btn btn-setup" id="esp32-find">Find ESP32</button>
+        <input type="text" id="esp32-host-input" placeholder="or type an address, e.g. 192.168.1.60" />
+        <button class="ctrl-btn btn-setup" id="esp32-host-save">Use address</button>
+      </div>
+      <div class="diag-title">Update over Wi-Fi (needs internet; machine must be idle, no job running)</div>
+      <div class="controls-row compact">
+        <button class="ctrl-btn btn-setup" id="esp32-update-settings">Update ESP32 settings</button>
+        <button class="ctrl-btn btn-setup" id="esp32-update-firmware">Update ESP32 firmware</button>
+        <a id="esp32-release" target="_blank" rel="noopener">what's in the latest build</a>
+      </div>
+      <div class="diag-title">Join the ESP32 to a Wi-Fi network (the password goes to the ESP32 only)</div>
+      <div class="controls-row compact">
+        <input type="text" id="esp32-ssid" placeholder="Wi-Fi name, e.g. Dirtworks" autocomplete="off" />
+        <input type="password" id="esp32-pass" placeholder="Wi-Fi password" autocomplete="off" />
+        <button class="ctrl-btn btn-setup" id="esp32-wifi">Join</button>
+      </div>
+      <p class="est-note" id="esp32-msg"></p>
+    </div>
+
     <!-- Advanced: GRBL diagnostics + console (collapsed by default) -->
     <div class="section span-all">
       <button class="console-toggle" id="console-toggle">Advanced / Diagnostics / Console ▾</button>
@@ -538,5 +565,6 @@
 </div><!-- #app -->
 
 <script src="/app.js?v=2026-10-25-10"></script>
+<script src="/esp32.js?v=2026-12-05-1"></script>
 </body>
 </html>

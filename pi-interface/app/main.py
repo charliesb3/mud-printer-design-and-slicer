@@ -23,6 +23,7 @@ from .api import http as http_module
 from .api.ws import ConnectionManager
 from .grbl.communicator import GRBLCommunicator
 from .grbl.transport import SerialTransport, TCPTransport
+from . import esp32 as esp32_module
 from .state import AppState
 
 logging.basicConfig(
@@ -55,6 +56,8 @@ async def lifespan(app: FastAPI):
         event=app_state.add_hw_event,
         z_duty=effective_z_duty,
     )
+    esp32_module.init(communicator, app_state,
+                      lambda: bool(http_module._current_job and http_module._current_job.is_active))
     if hasattr(app_state.hardware.backend, "attach"):
         # FluidNC: Z commands go to the ESP32 over the same link as G-code
         app_state.hardware.backend.attach(lambda cmd: communicator.send_command(cmd, timeout=2.0))
@@ -167,6 +170,7 @@ async def _broadcast_loop() -> None:
 # ------------------------------------------------------------------ #
 
 app.include_router(http_module.router)
+app.include_router(esp32_module.router)
 
 # Serve the static frontend
 _static_dir = Path(__file__).parent / "static"

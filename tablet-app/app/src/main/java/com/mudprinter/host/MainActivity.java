@@ -54,16 +54,13 @@ public class MainActivity extends AppCompatActivity {
         bar.setTextColor(Color.WHITE);
         bar.setTextSize(13);
         top.addView(bar, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
-        Button change = new Button(this);
-        change.setText("ESP32 address");
-        change.setAllCaps(false);
-        change.setOnClickListener(v -> askEsp32Host(false));
-        top.addView(change);
         root.addView(top);
 
         web = new WebView(this);
         web.getSettings().setJavaScriptEnabled(true);
         web.getSettings().setDomStorageEnabled(true);
+        // needed for the page's confirm() / alert() dialogs to appear at all
+        web.setWebChromeClient(new android.webkit.WebChromeClient());
         web.setWebViewClient(new WebViewClient() {
             private boolean pageError = false;
             @Override
@@ -88,7 +85,6 @@ public class MainActivity extends AppCompatActivity {
         updateBar();
         web.loadData("<h2 style='font-family:sans-serif'>Starting the printer controller…</h2>", "text/html", "utf-8");
         retrySoon();
-        if (!Settings.hasEsp32Host(this)) askEsp32Host(true);
     }
 
     private void startHost() {
@@ -98,43 +94,14 @@ public class MainActivity extends AppCompatActivity {
 
     private void updateBar() {
         String err = HostService.error;
-        bar.setText("ESP32: " + Settings.esp32Host(this)
-                + "    Mac / laptop: http://" + Settings.tabletIp(this) + ":8000"
+        bar.setText("Mac / laptop: http://" + Settings.tabletIp(this) + ":8000"
+                + "    (ESP32 address and updates: the ESP32 panel on the page)"
                 + (err != null ? "    Controller error: " + err : ""));
         handler.postDelayed(this::updateBar, 3000);
     }
 
     private void retrySoon() {
         handler.postDelayed(() -> { if (!loaded) { web.loadUrl(URL); retrySoon(); } }, 1500);
-    }
-
-    private void askEsp32Host(boolean firstRun) {
-        EditText input = new EditText(this);
-        input.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_URI);
-        input.setText(Settings.esp32Host(this));
-        new AlertDialog.Builder(this)
-                .setTitle("ESP32 (FluidNC) address")
-                .setMessage("192.168.0.1 when the tablet is on the ESP32's own \"FluidNC\" Wi-Fi. "
-                        + "On a shared Wi-Fi, use the address FluidNC shows for that network.")
-                .setView(input)
-                .setPositiveButton("Save", (d, w) -> {
-                    String before = Settings.esp32Host(this);
-                    Settings.setEsp32Host(this, input.getText().toString());
-                    if (!before.equals(Settings.esp32Host(this)) || firstRun) restartApp();
-                })
-                .setNegativeButton("Cancel", null)
-                .show();
-    }
-
-    /** The controller reads the address at start-up, so restart the whole app. */
-    private void restartApp() {
-        Intent i = new Intent(this, MainActivity.class);
-        PendingIntent pi = PendingIntent.getActivity(this, 0, i, PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_CANCEL_CURRENT);
-        AlarmManager am = (AlarmManager) getSystemService(Context.ALARM_SERVICE);
-        am.set(AlarmManager.RTC, System.currentTimeMillis() + 500, pi);
-        stopService(new Intent(this, HostService.class));
-        finishAffinity();
-        Runtime.getRuntime().exit(0);
     }
 
     @Override
