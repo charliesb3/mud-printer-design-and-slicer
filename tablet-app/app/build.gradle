@@ -1,0 +1,71 @@
+plugins {
+    id "com.android.application"
+    id "com.chaquo.python"
+}
+
+android {
+    namespace "com.mudprinter.host"
+    compileSdk 34
+
+    defaultConfig {
+        applicationId "com.mudprinter.host"
+        minSdk 26
+        targetSdk 34
+        versionCode((System.getenv("GITHUB_RUN_NUMBER") ?: "1") as int)
+        versionName "0.1." + (System.getenv("GITHUB_RUN_NUMBER") ?: "dev")
+        ndk { abiFilters "arm64-v8a", "armeabi-v7a", "x86_64" }
+    }
+
+    signingConfigs {
+        // One fixed key, so a new APK installs over the old one and keeps
+        // the tablet's saved settings, jobs and Z calibration. CI writes it
+        // from the repository secret TABLET_KEYSTORE_B64.
+        release {
+            storeFile file(System.getenv("TABLET_KEYSTORE") ?: "missing.jks")
+            storePassword System.getenv("TABLET_KEYSTORE_PASSWORD") ?: ""
+            keyAlias "mudprinter"
+            keyPassword System.getenv("TABLET_KEYSTORE_PASSWORD") ?: ""
+        }
+    }
+    buildTypes {
+        release {
+            minifyEnabled false
+            signingConfig signingConfigs.release
+        }
+    }
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+}
+
+chaquopy {
+    defaultConfig {
+        version "3.12"
+        pip {
+            // FastAPI 0.99 + pydantic 1 are pure Python (pydantic 2 needs a
+            // Rust extension with no Android build). The controller's tests
+            // pass on these versions too.
+            install "fastapi==0.99.1"
+            install "pydantic==1.10.27"
+            install "starlette==0.27.0"
+            install "uvicorn==0.29.0"
+            install "h11"
+            install "wsproto"
+            install "python-multipart==0.0.9"
+            install "python-dotenv"
+        }
+        // the web UI's static files must be real files on disk
+        extractPackages "app"
+    }
+    sourceSets {
+        main {
+            srcDir "src/main/python"
+            srcDir "../../pi-interface"
+        }
+    }
+}
+
+dependencies {
+    implementation "androidx.appcompat:appcompat:1.7.0"
+}

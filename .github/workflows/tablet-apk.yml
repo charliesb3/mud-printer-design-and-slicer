@@ -1,0 +1,81 @@
+# Builds the tablet app (Android APK): the printer controller from
+# pi-interface/ running inside the app, plus the same web UI.
+# Output: Actions run -> Artifacts -> mudprinter-tablet-apk -> MudPrinter.apk
+name: Tablet APK
+
+on:
+  push:
+    paths:
+      - "tablet-app/**"
+      - "pi-interface/app/**"
+      - ".github/workflows/tablet-apk.yml"
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    env:
+      HAS_KS: ${{ secrets.TABLET_KEYSTORE_B64 != '' }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"      # Chaquopy builds with the same Python version as the app
+
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.10.2"
+
+      # The signing key must stay the same from build to build, or Android
+      # refuses to install an update over the old app. If the repository
+      # secrets TABLET_KEYSTORE_B64 / TABLET_KEYSTORE_PASSWORD exist they are
+      # used (permanent); otherwise a key is kept in this repository's
+      # private Actions cache (lost after 7 days without a build).
+      - name: Signing key from secrets
+        if: ${{ env.HAS_KS == 'true' }}
+        env:
+          KS_B64: ${{ secrets.TABLET_KEYSTORE_B64 }}
+        run: |
+          echo "$KS_B64" | base64 -d > "$RUNNER_TEMP/tablet.jks"
+          echo "TABLET_KEYSTORE=$RUNNER_TEMP/tablet.jks" >> "$GITHUB_ENV"
+          echo "TABLET_KEYSTORE_PASSWORD=${{ secrets.TABLET_KEYSTORE_PASSWORD }}" >> "$GITHUB_ENV"
+
+      - name: Cached signing key
+        if: ${{ env.HAS_KS != 'true' }}
+        uses: actions/cache@v4
+        with:
+          path: ~/tablet-keystore
+          key: tablet-keystore-v1
+
+      - name: Use or create the cached key
+        if: ${{ env.HAS_KS != 'true' }}
+        run: |
+          mkdir -p ~/tablet-keystore
+          if [ ! -f ~/tablet-keystore/tablet.jks ]; then
+            keytool -genkeypair -keystore ~/tablet-keystore/tablet.jks -storepass mudprinter-tablet \
+              -keypass mudprinter-tablet -alias mudprinter -keyalg RSA -keysize 2048 -validity 20000 \
+              -dname "CN=Mud Printer Tablet"
+          fi
+          echo "TABLET_KEYSTORE=$HOME/tablet-keystore/tablet.jks" >> "$GITHUB_ENV"
+          echo "TABLET_KEYSTORE_PASSWORD=mudprinter-tablet" >> "$GITHUB_ENV"
+
+      - name: Build
+        working-directory: tablet-app
+        run: gradle --no-daemon assembleRelease
+
+      - name: Collect
+        run: |
+          mkdir out
+          cp tablet-app/app/build/outputs/apk/release/app-release.apk out/MudPrinter.apk
+          echo "Built from ${GITHUB_SHA::7}, run ${GITHUB_RUN_NUMBER}" > out/VERSION.txt
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: mudprinter-tablet-apk
+          path: out/
