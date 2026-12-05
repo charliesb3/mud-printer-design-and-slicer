@@ -802,6 +802,12 @@ current check (>= 7 mA, 8 mA preferred).
   forwards the Z controller's command as `$Z/Hold` / `$Z/Release` with a
   100 ms heartbeat (ESP32 dead-man 400 ms). Remote inputs are read on the
   ESP32, so the remote panel here shows them released in that mode.
+- Tablet app: `../tablet-app/` (Android, Chaquopy, Python 3.12) runs this
+  controller unchanged on port 8000 with a WebView; FastAPI 0.99 + pydantic 1
+  there (pydantic 2 has no Android build; the suite passes on both). APK and
+  ESP32 image are published by Actions as the pre-releases `tablet-latest`
+  and `esp32-firmware-latest`. Built and smoke-tested against a fake FluidNC
+  only (page, WebSocket, link up); not yet run on the tablet.
 - Where the newest controller code is: this branch's base,
   `consolidate/trunk` (b1dde38, 2026-10-26), has every feature seen on the
   Pi's screen on 2026-12-04 (Z mode selector, Estimated Z, Z PWM slider that
