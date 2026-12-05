@@ -1,0 +1,68 @@
+# Builds the mud printer's ESP32 firmware: stock FluidNC + the MudZ module,
+# with esp32-fluidnc/config.yaml already inside the filesystem image.
+# Output (Actions run -> Artifacts -> mudprinter-esp32-firmware):
+#   mudprinter-esp32-merged.bin   flash at 0x0 (erases everything; one step)
+#   firmware.bin                  app only, for a later update at 0x10000
+#   littlefs.bin                  filesystem only (config.yaml + WebUI), at 0x3D0000
+name: ESP32 firmware
+
+on:
+  push:
+    paths:
+      - "esp32-fluidnc/**"
+      - ".github/workflows/esp32-firmware.yml"
+  workflow_dispatch:
+
+env:
+  FLUIDNC_TAG: v4.1.1
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Get FluidNC ${{ env.FLUIDNC_TAG }}
+        run: git clone --depth 1 --branch "$FLUIDNC_TAG" https://github.com/bdring/FluidNC fluidnc
+
+      - name: Add MudZ and our config
+        run: |
+          cp esp32-fluidnc/firmware/MudZ.cpp fluidnc/FluidNC/src/MudZ.cpp
+          cp esp32-fluidnc/config.yaml fluidnc/FluidNC/data/config.yaml
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - uses: actions/cache@v4
+        with:
+          path: ~/.platformio
+          key: pio-${{ env.FLUIDNC_TAG }}
+
+      - name: Build firmware and filesystem
+        working-directory: fluidnc
+        run: |
+          pip install -q platformio
+          pio run -e wifi
+          pio run -e wifi -t buildfs
+
+      - name: Merge into one image
+        working-directory: fluidnc
+        run: |
+          B=.pio/build/wifi
+          BOOT_APP0=$(find ~/.platformio/packages -name boot_app0.bin | head -1)
+          FS_START=$(awk -F, '/spiffs/ {gsub(/ /,"",$4); print $4}' min_littlefs.csv)
+          pip install -q esptool
+          python -m esptool --chip esp32 merge_bin -o mudprinter-esp32-merged.bin \
+            --flash_mode dio --flash_size 4MB \
+            0x1000 $B/bootloader.bin 0x8000 $B/partitions.bin 0xe000 "$BOOT_APP0" \
+            0x10000 $B/firmware.bin "$FS_START" $B/littlefs.bin
+          mkdir -p ../out
+          cp mudprinter-esp32-merged.bin $B/firmware.bin $B/littlefs.bin ../out/
+          cp ../esp32-fluidnc/config.yaml ../out/
+          echo "FluidNC $FLUIDNC_TAG + MudZ, built from ${GITHUB_SHA::7}" > ../out/VERSION.txt
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: mudprinter-esp32-firmware
+          path: out/

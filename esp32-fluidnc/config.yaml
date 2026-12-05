@@ -1,0 +1,116 @@
+# FluidNC config for the mud printer control box
+# Board: ESP32 DevKit V1 (ESP32-WROOM-32, 4 MB flash) on its screw breakout.
+# Replaces the Arduino Uno (GRBL 1.1) for X/Y and the Raspberry Pi GPIO for Z.
+#
+# Status: PROPOSED, not yet run on hardware. Every value marked
+#   (from GRBL)  was copied from the Uno capture of 2026-10-25
+#                (arduino-grbl/captures/grbl-post-accel-raise-2026-10-25_205205.txt)
+#   ASSUMED      must be checked at the bench before trusting it
+# FluidNC config units are mm. Jobs stay in inches (G20); FluidNC converts.
+#
+# Upload this file to the ESP32 as config.yaml (see SETUP.md), then $Bye
+# (or press EN) to restart and read it.
+
+board: ESP32 DevKit V1 + screw breakout
+name: Mud Printer
+meta: mud-printer-design-and-slicer esp32-fluidnc/config.yaml
+
+report_inches: true          # status reports in inches, like the rest of the system
+junction_deviation_mm: 0.02  # (from GRBL $11=0.020)
+arc_tolerance_mm: 0.002      # (from GRBL $12)
+planner_blocks: 32
+
+start:
+  must_home: false           # homing is available but not forced; jobs set their own origin
+  check_limits: true
+
+stepping:
+  engine: RMT
+  idle_ms: 255               # 255 = keep motors enabled (GRBL $1=25 only mattered with ENA wired; ENA is not wired)
+  pulse_us: 4                # DM556T minimum is 2.5 us
+  dir_delay_us: 5            # DM556T DIR setup time is 5 us
+  disable_delay_us: 0
+
+axes:
+  shared_stepper_disable_pin: NO_PIN   # DM556T ENA not wired (same as the Uno setup)
+  homing_runs: 2
+
+  x:
+    steps_per_mm: 25.921               # (from GRBL $100)
+    max_rate_mm_per_min: 3048          # (from GRBL $110) = 120 in/min
+    acceleration_mm_per_sec2: 50       # (from GRBL $120)
+    max_travel_mm: 3048                # ASSUMED 120 in (Designer default); measure the frame
+    soft_limits: false
+    homing:
+      cycle: 2                         # Y squares first, then X
+      allow_single_axis: true
+      positive_direction: false        # origin is the X-/Y- corner (jobs run +X/+Y from it)
+      mpos_mm: 0
+      seek_mm_per_min: 1000
+      feed_mm_per_min: 100
+      settle_ms: 250
+      seek_scaler: 1.1
+      feed_scaler: 1.1
+    motor0:
+      limit_neg_pin: gpio.13:pu        # NC switch to GND: idle LOW, pressed or broken wire HIGH
+      hard_limits: true
+      pulloff_mm: 6
+      standard_stepper:
+        step_pin: gpio.16              # -> X DM556T PUL+
+        direction_pin: gpio.17         # -> X DM556T DIR+   (add :low if X runs backwards)
+        disable_pin: NO_PIN
+
+  y:
+    steps_per_mm: 25.297               # (from GRBL $101)
+    max_rate_mm_per_min: 3048          # (from GRBL $111)
+    acceleration_mm_per_sec2: 50       # (from GRBL $121)
+    max_travel_mm: 3048                # ASSUMED 120 in; measure the frame
+    soft_limits: false
+    homing:
+      cycle: 1
+      allow_single_axis: true
+      positive_direction: false
+      mpos_mm: 0
+      seek_mm_per_min: 1000
+      feed_mm_per_min: 100
+      settle_ms: 250
+      seek_scaler: 1.1
+      feed_scaler: 1.1
+    # Two motors with their own switches = FluidNC homes each side to its own
+    # switch, which squares the gantry. The switches must be set at the same
+    # Y position (adjust one with a feeler or tape, then re-home).
+    motor0:
+      limit_neg_pin: gpio.14:pu        # Y1 switch, NC
+      hard_limits: true
+      pulloff_mm: 6
+      standard_stepper:
+        step_pin: gpio.18              # -> Y1 DM556T PUL+
+        direction_pin: gpio.19         # -> Y1 DM556T DIR+
+        disable_pin: NO_PIN
+    motor1:
+      limit_neg_pin: gpio.4:pu         # Y2 switch, NC
+      hard_limits: true
+      pulloff_mm: 6
+      standard_stepper:
+        step_pin: gpio.21              # -> Y2 DM556T PUL+
+        direction_pin: gpio.22         # -> Y2 DM556T DIR+  ASSUMED same sense as Y1 (they shared one DIR wire on the Uno); add :low if Y2 fights Y1
+        disable_pin: NO_PIN
+
+control:
+  feed_hold_pin: gpio.26:low:pu        # remote CH1 REMOTE STOP contact to GND (pauses the job)
+  # The mains mushroom E-stop stays the real safety stop; it is not wired here.
+
+# Z: open-loop timed actuator through the MD13S (MudZ.cpp module).
+mud_z:
+  pwm_pin: gpio.23                     # -> MD13S PWM (fit a 10 k pull-down to GND at the MD13S)
+  dir_pin: gpio.25                     # -> MD13S DIR   (add :low if UP and DOWN are swapped)
+  up_pin: gpio.27:low:pu               # remote CH2 Z UP contact to GND, hold to move
+  down_pin: gpio.32:low:pu             # remote CH3 Z DOWN contact to GND, hold to move
+  pwm_hz: 1000                         # ASSUMED to match the Pi (Z_PWM_FREQUENCY_HZ default); re-time Z if changed
+  duty_percent: 75                     # the 2026-12-04 time trial: UP 0.267 in/s, DOWN 0.317 in/s at 75 %
+  max_duty_percent: 100
+  timeout_ms: 400                      # tablet heartbeat every 100 ms; 4 missed = STOP
+  max_run_ms: 30000                    # same as the Pi's Z_MAX_RUN_S
+
+# Remote CH4 (pump), GPIO33: reserved, not configured yet.
+# Spare: GPIO 2, 5, 12, 15 (boot-strapping pins, avoid), 34-39 (input only, no pull-ups).
