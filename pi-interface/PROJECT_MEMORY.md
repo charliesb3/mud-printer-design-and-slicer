@@ -787,6 +787,28 @@ pass/block decision used by the Mac → Pi one-click launcher
 
 ---
 
+## ESP32 / FluidNC control box (branch controller/esp32-fluidnc, PROPOSED, 2026-12-04)
+
+Operator decision 2026-12-04: replace the Pi + Uno with ONE ESP32 DevKit V1
+running FluidNC (X, Y1, Y2 with own limit switches for auto-squaring, X limit,
+REMOTE STOP = feed hold, Z via the MudZ module) and run this controller on the
+Galaxy Tab Active3 as the host; the Mac uses the same UI in a browser. Nothing
+of it has run on hardware yet. Gate before any motion: DM556T 3.3 V input
+current check (>= 7 mA, 8 mA preferred).
+- Firmware + config: `../esp32-fluidnc/` (config.yaml, firmware/MudZ.cpp);
+  GitHub Actions builds one flashable image (workflow "ESP32 firmware").
+- This controller: `CONTROLLER_LINK=tcp` (+ `FLUIDNC_HOST`, `FLUIDNC_PORT`)
+  uses FluidNC's Telnet data port instead of serial; `HARDWARE_BACKEND=fluidnc`
+  forwards the Z controller's command as `$Z/Hold` / `$Z/Release` with a
+  100 ms heartbeat (ESP32 dead-man 400 ms). Remote inputs are read on the
+  ESP32, so the remote panel here shows them released in that mode.
+- Where the newest controller code is: this branch's base,
+  `consolidate/trunk` (b1dde38, 2026-10-26), has every feature seen on the
+  Pi's screen on 2026-12-04 (Z mode selector, Estimated Z, Z PWM slider that
+  persists, jog speed slider). The note on `restart/oct16-base` saying that
+  code existed only on the Pi was checked against the wrong branch.
+  Byte-for-byte match with the Pi: unverified (Pi was off).
+
 ## Current State
 
 **Milestone 1 software implementation is complete on Mac.**
