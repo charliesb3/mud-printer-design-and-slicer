@@ -808,6 +808,20 @@ current check (>= 7 mA, 8 mA preferred).
   ESP32 image are published by Actions as the pre-releases `tablet-latest`
   and `esp32-firmware-latest`. Built and smoke-tested against a fake FluidNC
   only (page, WebSocket, link up); not yet run on the tablet.
+- CONFIRMED on hardware 2026-12-04 (evening): the ESP32 DevKit V1
+  (ESP32-D0WD-V3 rev 3, 4 MB flash, CP2102 USB) was flashed with the merged
+  image from Chrome (esptool-js; 921600 baud dropped out, 115200 and a direct
+  USB port worked). Boot log: config loaded with the intended pins, MudZ
+  started (LEDC 1220 Hz max at 16-bit; configured 1000 Hz), AP "FluidNC" at
+  192.168.0.1, Telnet 23, HTTP 80. ALARM 1 (hard limit) at boot with no
+  switches wired = expected for NC inputs. The tablet app connected to it;
+  the ESP32 was then joined to the Dirtworks Wi-Fi from the app's ESP32 panel
+  and found again there. Not yet done: Mac browser on the tablet, limit pins
+  jumpered or wired, DM556T 3.3 V current check, any motion.
+- Field networking (operator, 2026-12-04): the site is normally OFF-GRID with
+  no shop Wi-Fi. Plan: the tablet's hotspot as the network (ESP32 and Mac join
+  it; 4G gives internet for updates); the ESP32 falls back to its own FluidNC
+  AP if it can't join. Dirtworks is for the bench only.
 - Where the newest controller code is: this branch's base,
   `consolidate/trunk` (b1dde38, 2026-10-26), has every feature seen on the
   Pi's screen on 2026-12-04 (Z mode selector, Estimated Z, Z PWM slider that
