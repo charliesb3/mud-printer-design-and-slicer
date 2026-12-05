@@ -71,7 +71,7 @@ public class MainActivity extends AppCompatActivity {
             }
             @Override
             public void onPageFinished(WebView v, String url) {
-                if (!url.startsWith("about:")) loaded = true;
+                if (url.startsWith("http://127.0.0.1")) loaded = true;   // not the "Starting…" placeholder
             }
         });
         root.addView(web, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1));
@@ -98,7 +98,7 @@ public class MainActivity extends AppCompatActivity {
     }
 
     private void retrySoon() {
-        handler.postDelayed(() -> { if (!loaded) web.loadUrl(URL); }, 1500);
+        handler.postDelayed(() -> { if (!loaded) { web.loadUrl(URL); retrySoon(); } }, 1500);
     }
 
     private void askEsp32Host(boolean firstRun) {
