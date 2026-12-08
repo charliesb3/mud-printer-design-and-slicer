@@ -19,7 +19,7 @@ Proposed have not been checked one by one; the bench checks at the end still app
 | Color | Used for |
 |---|---|
 | Red | DC + (48 V, 12 V, 5 V). Label the 48 V reds "48V". |
-| Black | **48 V − only** (PSU V− to driver GND), because it must stay separate from ground. On the 12 V and 5 V side every − is the same ground, so it is drawn green (Charlie, 2026-12-08). |
+| Black | DC − on the 48 V and 12 V side (PSU V− to the thing it powers). The 5 V side − is drawn **green** (ground), because that is where it acts as the signal ground (Charlie, 2026-12-08). |
 | Green | Signal ground: the ground bus, every PUL− / DIR−, switch COMs, remote COM, MD13S logic GND, ESP32 GND. Also protective earth (green/yellow where the existing wiring has it). |
 | Black (thick) | AC line / hot (120 VAC) |
 | White (thick) | AC neutral |
@@ -39,9 +39,10 @@ Colors are a convention for new wires. Existing wiring that already works keeps 
   switch COMs, the Kaleinavi COM, the MD13S logic GND and the 12→5 V buck's output − all land here.
 - **Do not tie the signal ground bus to the 48 V V−.** The DM556T signal inputs are
   opto-isolated from its motor power; keep it that way.
-- As built (Charlie, 2026-12-08) the box has three DIN rails of terminal blocks: a **120 V rail**
-  (L, N and PE blocks with separators), a **12 V rail** (+ and −) and a **5 V rail** (+ and −,
-  with the ESP32 mounted on the same DIN rail). The 5 V rail has 3 + and 4 − terminals; the extra
+- As built (Charlie, 2026-12-08) the box has three DIN rails of terminal blocks, each grouped
+  in strips: a **120 V rail** (L strip, N strip, PE strip, with separators), a **12 V rail**
+  (+ strip, − strip) and a **5 V rail** (+ strip, GND strip; the ESP32 is mounted on the same
+  DIN rail). Every wire of one kind leaves its own strip. The 5 V rail has 3 + and 4 − terminals; the extra
   − is a tie that closes the ground loop back into the rest of the DC ground. On the map every
   ground is a green "GND" label instead of a drawn wire.
 - The 12 V PSU V−, the buck and the MD13S share a ground through the buck and the MD13S
@@ -195,7 +196,7 @@ with a feeler or tape, then re-home.
 | 5V (control header; Charlie's lead may read "NC") | **nothing, do not connect**: insulate or cap the loose end | — | Confirmed (record); it should not beep to VB− |
 | PWM to GND | 10 kΩ resistor (pull-down, keeps Z stopped while the ESP32 boots) | — | Proposed, still a commissioning item |
 | VB+ (power +) | 12 V DIN rail + | red | existing |
-| VB− (power −) | 12 V DIN rail − | green | Confirmed (Charlie, 2026-12-08) |
+| VB− (power −) | 12 V DIN rail − | black | Confirmed (Charlie, 2026-12-08) |
 | MA, MB | Z actuator's two wires | existing | existing (swap them, or add `:low` to the DIR pin in config.yaml, if UP and DOWN are reversed) |
 
 ### 8. Z linear actuator
@@ -210,7 +211,7 @@ inputs (Pi build). Same wiring idea, just moved from Pi pins to ESP32 pins.
 | Terminal | Goes to | Wire | Status |
 |---|---|---|---|
 | +12 V | 12 V DIN rail + | red | existing |
-| GND (power) | 12 V DIN rail − | green | Confirmed (Charlie, 2026-12-08) |
+| GND (power) | 12 V DIN rail − | black | Confirmed (Charlie, 2026-12-08) |
 | CH1 NO | ~1 kΩ → ESP32 D26 (REMOTE STOP / feed hold) | orange | Proposed |
 | CH2 NO | ~1 kΩ → ESP32 D27 (Z UP, hold to move) | orange | Proposed |
 | CH3 NO | ~1 kΩ → ESP32 D32 (Z DOWN, hold to move) | orange | Proposed |
@@ -240,7 +241,7 @@ The buck's old USB lead is no longer used.
 | Terminal | Goes to | Wire | Status |
 |---|---|---|---|
 | IN + | 12 V DIN rail + | red | existing |
-| IN − | 12 V DIN rail − | green | Confirmed (Charlie, 2026-12-08) |
+| IN − | 12 V DIN rail − | black | Confirmed (Charlie, 2026-12-08) |
 | OUT + (5 V) | 5 V DIN rail + | red | Confirmed |
 | OUT − | 5 V DIN rail − | green | Confirmed |
 | 5 V rail + / − | ESP32 VIN / ESP32 GND (next to VIN) | red / green | Confirmed |
@@ -260,7 +261,7 @@ main switch (see 14), so the main switch / STOP does not turn it off.
 | N | main switch **N in** screw (unswitched) | thick white | Confirmed (Charlie, 2026-12-08) |
 | ⏚ (PE) | 120 V DIN rail PE block | green | Confirmed |
 | V+ | 12 V DIN rail + → receiver +12 V, MD13S VB+, buck IN + | red | Confirmed |
-| V− | 12 V DIN rail − → receiver −, MD13S VB−, buck IN − | green | Confirmed |
+| V− | 12 V DIN rail − → receiver −, MD13S VB−, buck IN − | black | Confirmed |
 
 ### 12. 48 V PSUs (two)
 

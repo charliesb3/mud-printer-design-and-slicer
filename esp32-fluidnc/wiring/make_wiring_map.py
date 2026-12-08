@@ -276,27 +276,43 @@ for i, (pin, dst, kind) in enumerate(sig):
     wire(kind, f"esp.{pin}", dst, via=[("x", 1390 + 10 * i)])
 
 # ------------------------------------------------------------------ 12 V rail, buck, 5 V rail, USB-C
-box("r12", 40, 770, 220, 200, "12 V DIN rail", "+ and − terminal blocks",
-    right=[("+in", "+ from PSU", 835), ("-in", "− from PSU", 860), ("+bk", "+ → buck", 890), ("-bk", "− → buck", 920)],
-    bottom=[("+rx", "+rx"), ("-rx", "−rx"), ("+md", "+Z"), ("-md", "−Z")], fill="#fff2f2")
-wire("dc+", "p12.V+", "r12.+in", via=[("y", 720), ("x", 280)])
-wire("gnd", "p12.V-", "r12.-in", via=[("y", 730), ("x", 292)])
-box("bk", 320, 830, 160, 110, "DC-DC buck", "12–24 V in → 5 V",
-    left=[("in+", "IN+", 890), ("in-", "IN−", 920)], right=[("o+", "OUT+", 890), ("o-", "OUT−", 920)])
+def strip(x, y0, y1, w, col, label):
+    parts.append(f'<rect x="{x}" y="{y0}" width="{w}" height="{y1 - y0}" rx="4" fill="{col}" '
+                 f'stroke="#555" stroke-width="1.5" opacity="0.2"/>')
+    text(x + w / 2, (y0 + y1) / 2 + 4, label, 12, "middle", "bold", "#333")
+
+
+# 12 V rail: a + strip and a − strip (12 V − drawn black: the parts treat it as supply minus)
+box("r12", 40, 770, 220, 200, "12 V DIN rail", "",
+    top=[("+in", "")], left=[("+rx", "+ → rx", 830), ("+md", "+ → Z", 855)],
+    right=[("+bk", "+ → buck", 830), ("-in", "− from PSU", 910), ("-bk", "− → buck", 940)],
+    bottom=[("-rx", ""), ("-md", "")], fill="#fff2f2")
+strip(92, 800, 875, 64, C["dc+"], "+ strip")
+strip(92, 885, 962, 64, "#333", "− strip")
+text(P["r12.-rx"][0], 985, "− → rx", 11, "middle")
+text(P["r12.-md"][0] + 22, 985, "− → Z", 11, "middle")
+wire("dc+", "p12.V+", "r12.+in", via=[("y", 730), ("x", P["r12.+in"][0])])
+wire("dc-", "p12.V-", "r12.-in", via=[("y", 745), ("x", 280)])
+box("bk", 320, 770, 160, 190, "DC-DC buck", "12–24 V in → 5 V",
+    left=[("in+", "IN+", 830), ("in-", "IN−", 940)], right=[("o+", "OUT+", 830), ("o-", "OUT−", 930)])
 wire("dc+", "r12.+bk", "bk.in+")
-wire("gnd", "r12.-bk", "bk.in-")
-box("r5", 520, 770, 200, 230, "5 V DIN rail", "", status="3 × +, 4 × −",
-    left=[("+in", "+ in", 890), ("-in", "− in", 920)],
-    right=[("+u", "+ → USB-C", 820), ("-u", "− → USB-C", 850), ("+e", "+ → ESP VIN", 900),
-           ("-e", "− → ESP GND", 930), ("-l", "− loop tie", 960)], fill="#fff2f2")
+wire("dc-", "r12.-bk", "bk.in-")
+
+# 5 V rail: a + strip and a ground (green) strip; the ESP32 sits on this DIN rail
+box("r5", 520, 770, 200, 230, "5 V DIN rail", "", status="3 × +, 4 × GND",
+    top=[("+e", "")], left=[("+in", "+ in", 830), ("-in", "GND in", 930)],
+    right=[("+u", "+ → USB-C", 805), ("-u", "GND → USB-C", 900), ("-e", "GND → ESP", 930),
+           ("-l", "GND loop tie", 960)], fill="#fff2f2")
+strip(580, 795, 870, 60, C["dc+"], "+")
+strip(580, 885, 975, 60, C["gnd"], "GND")
 wire("dc+", "bk.o+", "r5.+in")
 wire("gnd", "bk.o-", "r5.-in")
 gnd_tag("r5.-l", 14)
-box("usb", 760, 770, 140, 90, "USB-C lead", "charges the tablet",
-    left=[("+", "+", 820), ("-", "−", 850)])
+box("usb", 760, 770, 140, 100, "USB-C lead", "charges the tablet",
+    left=[("+", "+", 805)], bottom=[("-", "GND")])
 wire("dc+", "r5.+u", "usb.+")
-wire("gnd", "r5.-u", "usb.-")
-wire("dc+", "r5.+e", "esp.VIN", via=[("x", 915)], label="5 V", lpos=0.5)
+wire("gnd", "r5.-u", "usb.-", via=[("x", P["usb.-"][0])])
+wire("dc+", "r5.+e", "esp.VIN", via=[("y", 758), ("x", 915)], label="5 V", lpos=0.5)
 wire("gnd", "r5.-e", "esp.GND", via=[("x", 927)])
 
 # ------------------------------------------------------------------ Kaleinavi receiver
@@ -306,11 +322,11 @@ for i, (ch, fn) in enumerate((("CH1", "STOP"), ("CH2", "Z UP"), ("CH3", "Z DOWN"
                              ("CH5", "spare"), ("CH6", "spare"))):
     rx_right += [(f"{ch}", f"{ch} NO  {fn}", RYF + 52 * i), (f"{ch}c", f"{ch} COM", RYF + 52 * i + 26)]
 box("rx", 40, 1060, 330, 400, "Kaleinavi RF receiver", "6-ch, 12 V, dry contacts",
-    left=[("12", "+12V", 1120), ("g", "− (power)", 1150)], right=rx_right, status="NC contacts unused")
+    left=[("g", "− (power)", 1120), ("12", "+12V", 1150)], right=rx_right, status="NC contacts unused")
 for i in range(1, 7):
     gnd_tag(f"rx.CH{i}c", 14)
-wire("dc+", "r12.+rx", "rx.12", via=[("y", 1000), ("x", 20)])
-wire("gnd", "r12.-rx", "rx.g", via=[("y", 1012), ("x", 28)])
+wire("dc+", "r12.+rx", "rx.12", via=[("x", 20)])
+wire("dc-", "r12.-rx", "rx.g", via=[("y", 1012), ("x", 28)])
 for ch, pin, xl in (("CH1", "D26", 700), ("CH2", "D27", 720), ("CH3", "D32", 740), ("CH4", "D33", 760)):
     resistor(440, P[f"rx.{ch}"][1], "~1 kΩ each" if ch == "CH1" else "")
     wire("rem", f"rx.{ch}", f"esp.{pin}", via=[("x", xl)])
@@ -327,8 +343,8 @@ box("act", 960, 1540, 170, 130, "Z actuator", "12 V, 18 in",
     left=[("1", "wire 1", 1590), ("2", "wire 2", 1630)])
 wire("coil", "md.MA", "act.1")
 wire("coil", "md.MB", "act.2")
-wire("dc+", "r12.+md", "md.VB+", via=[("y", 1024), ("x", 470), ("y", 1590)])
-wire("gnd", "r12.-md", "md.VB-", via=[("y", 990), ("x", 482), ("y", 1630)])
+wire("dc+", "r12.+md", "md.VB+", via=[("x", 12), ("y", 1036), ("x", 470), ("y", 1590)])
+wire("dc-", "r12.-md", "md.VB-", via=[("y", 1000), ("x", 482), ("y", 1630)])
 px, py = P["md.PWM"]; gx, gy = P["md.GND"]
 wire("z", "esp.D23", "md.PWM", via=[("x", 1360), ("y", 1445), ("x", px)], label="Z PWM", lpos=0.3)
 wire("z", "esp.D25", "md.DIR", via=[("x", 860), ("y", 1462), ("x", P["md.DIR"][0])], label="Z DIR", lpos=0.2)
@@ -359,7 +375,7 @@ wire("lim", "esp.D4", "ly2.NC", via=[("x", 1372), ("y", 1400), ("x", P["ly2.NC"]
 # ------------------------------------------------------------------ ground notes + legend
 box("gb", 40, 1500, 420, 260, "Ground (green GND labels)", "one shared DC ground, joined on the 5 V / 12 V rails",
     fill="#eaf7ec")
-lines = ["12 V rail −, 5 V rail − (loop tie), buck −", "ESP32 GND (both pins)",
+lines = ["5 V rail GND strip (incl. loop tie), buck OUT−", "ESP32 GND (both pins)",
          "X, Y1, Y2 drivers: PUL− and DIR− (2 each)", "X, Y1, Y2 limit switches: C",
          "Receiver CH1–CH6 COM (1 each)", "MD13S GND (\"ND\") + the 10 kΩ pull-down",
          "NOT the 48 V V− (drivers stay isolated)", "PE (earth) is separate: AC rail only"]
@@ -368,7 +384,7 @@ for i, s in enumerate(lines):
     text(56, 1568 + i * 24, ("✕ " if bad else "• ") + s, 13, fill="#a00" if bad else "#111")
 
 legend = [("acL", "AC line / hot (thick)"), ("acN", "AC neutral (thick)"), ("pe", "protective earth (PE)"),
-          ("dc+", "DC + (48 V / 12 V / 5 V)"), ("dc-", "48 V − only (kept separate)"), ("gnd", "ground: every 12 V / 5 V − and GND"),
+          ("dc+", "DC + (48 V / 12 V / 5 V)"), ("dc-", "DC − (48 V and 12 V)"), ("gnd", "ground (5 V side and all GND)"),
           ("step", "step (PUL+)"), ("dir", "direction (DIR+)"), ("lim", "limit switch"),
           ("rem", "remote input"), ("z", "Z signal (MD13S)"), ("coil", "motor / actuator wires")]
 LX0, LY0 = 1500, 1560
