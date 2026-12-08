@@ -466,6 +466,16 @@ Initially prefer building around it.
 
 Consider modification or replacement only when an actual requirement cannot reasonably be met with the existing firmware.
 
+**Changed 2026-12-04 (operator decision, branch `controller/esp32-fluidnc`, Proposed, not yet
+running motion):** the operator chose to replace the Raspberry Pi + Arduino Uno control box with
+ONE ESP32 DevKit V1 running FluidNC (GRBL-compatible; GRBL itself was "optional": "it just needs
+to do what Gerbil does"), with the pi-interface controller hosted unchanged on a Galaxy Tab
+Active3 Android app and the Mac as a browser. Reasons: one board instead of two, Wi-Fi for an
+off-grid site, separate Y1/Y2 outputs with their own limit switches so the gantry homes and
+squares itself, Z driven from the same board. The Pi + Uno setup on `consolidate/trunk` remains
+the working baseline until the ESP32 box is commissioned. Wiring: `esp32-fluidnc/WIRING.md` and
+`esp32-fluidnc/wiring-map.svg`; state: `pi-interface/PROJECT_MEMORY.md` → "ESP32 / FluidNC control box".
+
 ---
 
 ### Z is commanded by the Pi; automatic Z within prints is still a goal (2026-10-14)

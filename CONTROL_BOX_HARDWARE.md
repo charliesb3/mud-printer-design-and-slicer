@@ -14,6 +14,12 @@ confirmed on the hardware — never treat them as facts in code.
 **The authoritative Raspberry Pi pin map is § "Raspberry Pi GPIO pin map
 (wired)" below.** Other documents refer to it; they do not copy it.
 
+**ESP32 control box (branch `controller/esp32-fluidnc`, Proposed 2026-12-07):** the Pi, the
+Uno and the 7" display come out and one ESP32 running FluidNC takes over their wiring. The
+per-device connection lists for that build are in `esp32-fluidnc/WIRING.md`, with the wiring
+map `esp32-fluidnc/wiring-map.svg`. Everything below still describes the Pi + Uno build and
+remains the source for the parts that do not change (AC side, PSUs, drivers, Z, remote).
+
 System-level context: `PROJECT_OVERVIEW.md`. Software state:
 `pi-interface/PROJECT_MEMORY.md`, `arduino-grbl/PROJECT_MEMORY.md`.
 

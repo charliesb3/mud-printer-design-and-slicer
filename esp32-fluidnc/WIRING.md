@@ -1,0 +1,281 @@
+# Control box wiring: ESP32 / FluidNC (every device, every connection)
+
+Written 2026-12-07 for installing the ESP32 in the control box. It replaces the
+Raspberry Pi + Arduino Uno wiring in `../CONTROL_BOX_HARDWARE.md` for this branch
+(`controller/esp32-fluidnc`); everything that is not part of the swap (AC side, PSUs,
+drivers, Z actuator, remote) comes from that record.
+
+The wiring map (picture): [`wiring-map.svg`](wiring-map.svg) (PNG copy: [`wiring-map.png`](wiring-map.png)).
+The pins here match [`config.yaml`](config.yaml); if one changes, change both.
+
+Labels: **Confirmed** = seen or measured on the hardware · **Proposed** = the plan, not yet
+built · **Assumed** = believed true, check before trusting it · **Unknown** = nobody knows yet.
+Nothing in this document has been powered up as wired here: the whole ESP32 wiring is
+**Proposed** until the bench checks at the end pass.
+
+## Wire colors
+
+| Color | Used for |
+|---|---|
+| Red | DC + (48 V, 12 V, 5 V). Label the 48 V reds "48V". |
+| Black | DC − power return (PSU V− to the thing it powers) |
+| Green | Signal ground: the ground bus, every PUL− / DIR−, switch COMs, remote COM, MD13S logic GND, ESP32 GND. Also protective earth (green/yellow where the existing wiring has it). |
+| Black (thick) | AC line / hot (120 VAC) |
+| White (thick) | AC neutral |
+| Blue | Step (PUL+) signals |
+| Purple | Direction (DIR+) signals |
+| Yellow | Limit switch signals |
+| Orange | Remote (Kaleinavi) signals |
+| Brown | Z signals to the MD13S (PWM, DIR) |
+| Grey | Motor coil wires (keep each motor's existing colors; grey on the map only) |
+
+Colors are a convention for new wires. Existing wiring that already works keeps its colors.
+
+## Ground rules (read before wiring)
+
+- **Signal ground bus.** One terminal strip (Proposed; the Pi build already had a
+  "signal-ground bus", reuse it). ESP32 GND, all six DM556T PUL− / DIR−, the three limit
+  switch COMs, the Kaleinavi COM, the MD13S logic GND and the 12→5 V buck's output − all land here.
+- **Do not tie the signal ground bus to the 48 V V−.** The DM556T signal inputs are
+  opto-isolated from its motor power; keep it that way.
+- The 12 V PSU V−, the buck and the MD13S share a ground through the buck and the MD13S
+  (non-isolated parts). That is normal.
+- Protective earth: every PSU's PE / ⏚ terminal and the metal enclosure to the incoming earth
+  (existing; bonding is **Unknown**, listed in `CONTROL_BOX_HARDWARE.md` as VERIFY).
+- **Never put 12 V or 48 V on any ESP32 pin.** Every ESP32 pin is 3.3 V logic.
+
+---
+
+## Devices
+
+### 1. ESP32 DevKit V1 (on its screw breakout board)
+
+**Confirmed:** ESP32-D0WD-V3, 4 MB, CP2102 USB, flashed with FluidNC v4.1.1 + MudZ, on
+Dirtworks. Pin positions below are for the common 30-pin DOIT DevKit V1 (USB at the bottom);
+**check the silkscreen on your board** before trusting a position. On this board GPIO16 and
+GPIO17 are printed **RX2** and **TX2**.
+
+Left row (top to bottom):
+
+| Pin (print) | GPIO | Goes to | Wire | Status |
+|---|---|---|---|---|
+| EN | — | nothing (reset button) | — | |
+| VP, VN, D34, D35 | 36, 39, 34, 35 | nothing (spare, input only, no pull-ups) | — | |
+| D32 | 32 | Kaleinavi CH3 NO (Z DOWN) through ~1 kΩ | orange | Proposed |
+| D33 | 33 | Kaleinavi CH4 NO (pump, reserved; not configured) through ~1 kΩ | orange | Proposed, optional |
+| D25 | 25 | MD13S DIR | brown | Proposed |
+| D26 | 26 | Kaleinavi CH1 NO (REMOTE STOP = feed hold) through ~1 kΩ | orange | Proposed |
+| D27 | 27 | Kaleinavi CH2 NO (Z UP) through ~1 kΩ | orange | Proposed |
+| D14 | 14 | Y1 limit switch NC | yellow | Proposed |
+| D12 | 12 | nothing (boot pin, avoid) | — | |
+| D13 | 13 | X limit switch NC | yellow | Proposed |
+| GND | — | signal ground bus | green | Proposed |
+| VIN | — | 12→5 V buck output + (5 V) | red | Proposed |
+
+Right row (top to bottom):
+
+| Pin (print) | GPIO | Goes to | Wire | Status |
+|---|---|---|---|---|
+| D23 | 23 | MD13S PWM (10 kΩ pull-down to GND at the MD13S) | brown | Proposed |
+| D22 | 22 | Y2 driver DIR+ | purple | Proposed |
+| TX0, RX0 | 1, 3 | nothing (USB serial) | — | |
+| D21 | 21 | Y2 driver PUL+ | blue | Proposed |
+| D19 | 19 | Y1 driver DIR+ | purple | Proposed |
+| D18 | 18 | Y1 driver PUL+ | blue | Proposed |
+| D5 | 5 | nothing (boot pin, avoid) | — | |
+| TX2 | 17 | X driver DIR+ | purple | Proposed |
+| RX2 | 16 | X driver PUL+ | blue | Proposed |
+| D4 | 4 | Y2 limit switch NC | yellow | Proposed |
+| D2, D15 | 2, 15 | nothing (boot pins, avoid) | — | |
+| GND | — | signal ground bus (second GND, optional) | green | Proposed |
+| 3V3 | — | nothing (do not power anything from it) | — | |
+
+USB port: not connected in the box. Use it only to re-flash a board that won't boot; all
+normal updates go over Wi-Fi from the tablet. Keep the antenna end of the board (the end
+away from the USB) clear of metal if you can.
+
+Power: 5 V into VIN from the buck. Current draw about 0.25 A peak (Wi-Fi) is **Assumed**
+(typical for this module), well inside the buck that ran a Pi 4.
+
+### 2. X stepper driver (DM556T)
+
+**Confirmed:** DM556T. Terminal names are the driver's own.
+
+| Terminal | Goes to | Wire | Status |
+|---|---|---|---|
+| PUL+ | ESP32 RX2 (GPIO16) | blue | Proposed |
+| PUL− | signal ground bus | green | Proposed |
+| DIR+ | ESP32 TX2 (GPIO17) | purple | Proposed |
+| DIR− | signal ground bus | green | Proposed |
+| ENA+, ENA− | nothing (driver always enabled, as on the Uno) | — | Confirmed (Uno setup) |
+| +V (DC+) | 48 V PSU + | red, "48V" | existing; which PSU: **Unknown** |
+| GND (DC−) | 48 V PSU V− | black | existing |
+| A+, A−, B+, B− | X motor coils | existing colors | existing, unchanged |
+| DIP switches | leave as they are (steps/mm 25.921 depends on them) | — | setting **Unknown**, do not touch |
+
+**Confirmed** 2026-12-07: ESP32 3.3 V drives ~25 mA through a PUL+ input (needle meter,
+3V3 pin through PUL+/PUL−; the DM556T needs ≥ 7 mA), so no 5 V shifter is needed.
+
+### 3. Y1 stepper driver (DM556T)
+
+| Terminal | Goes to | Wire | Status |
+|---|---|---|---|
+| PUL+ | ESP32 D18 (GPIO18) | blue | Proposed |
+| PUL− | signal ground bus | green | Proposed |
+| DIR+ | ESP32 D19 (GPIO19) | purple | Proposed |
+| DIR− | signal ground bus | green | Proposed |
+| ENA+, ENA− | nothing | — | |
+| +V / GND | 48 V PSU + / V− | red "48V" / black | existing; which PSU: **Unknown** |
+| A+, A−, B+, B− | Y1 motor | existing colors | existing |
+
+### 4. Y2 stepper driver (DM556T)
+
+| Terminal | Goes to | Wire | Status |
+|---|---|---|---|
+| PUL+ | ESP32 D21 (GPIO21) | blue | Proposed |
+| PUL− | signal ground bus | green | Proposed |
+| DIR+ | ESP32 D22 (GPIO22) | purple | Proposed |
+| DIR− | signal ground bus | green | Proposed |
+| ENA+, ENA− | nothing | — | |
+| +V / GND | 48 V PSU + / V− | red "48V" / black | existing; which PSU: **Unknown** |
+| A+, A−, B+, B− | Y2 motor | existing colors | existing |
+
+**This is the one real wiring change from the Uno:** on the Uno, Y1 and Y2 shared one PUL
+and one DIR wire (Confirmed 2026-10-20). Now each Y driver has its own two wires, so each
+side can stop on its own switch and square the gantry. If Y2 turns the wrong way relative
+to Y1, the fix is in software (`direction_pin: gpio.22:low` in config.yaml), not wiring.
+
+### 5. Motors X, Y1, Y2
+
+Existing steppers, coils to their drivers' A+/A−/B+/B− exactly as now. Unchanged.
+
+### 6. Limit switches (X, Y1, Y2)
+
+**Confirmed** (Charlie): three switches, normally-closed use, mounted at the origin end
+(X− and Y−), one on each Y side. **Assumed:** standard 3-terminal microswitches (C / NO / NC).
+
+| Switch | C (common) | NC | NO | Status |
+|---|---|---|---|---|
+| X limit | signal ground bus (green) | ESP32 D13 (yellow) | nothing | Proposed |
+| Y1 limit | signal ground bus (green) | ESP32 D14 (yellow) | nothing | Proposed |
+| Y2 limit | signal ground bus (green) | ESP32 D4 (yellow) | nothing | Proposed |
+
+How it reads: switch at rest = closed = pin pulled to ground = OK. Switch pressed **or a
+broken wire** = open = pin goes high = limit alarm. That is why the board shows a limit
+alarm until all three are wired.
+
+The two Y switches must sit at the same Y position (that's what "square" means); adjust one
+with a feeler or tape, then re-home.
+
+### 7. Cytron MD13S (Z motor driver)
+
+**Confirmed:** MD13S, in the box, driven by the Pi before.
+
+| Terminal | Goes to | Wire | Status |
+|---|---|---|---|
+| PWM | ESP32 D23 (GPIO23) | brown | Proposed |
+| DIR | ESP32 D25 (GPIO25) | brown | Proposed |
+| GND (logic) | signal ground bus | green | Proposed |
+| 5V (control header) | **nothing, do not connect** | — | Confirmed (record) |
+| PWM to GND | 10 kΩ resistor (pull-down, keeps Z stopped while the ESP32 boots) | — | Proposed, still a commissioning item |
+| VB+ (power +) | 12 V PSU + (through its branch fuse) | red | existing |
+| VB− (power −) | 12 V PSU V− | black | existing |
+| MA, MB | Z actuator's two wires | existing | existing (swap them, or add `:low` to the DIR pin in config.yaml, if UP and DOWN are reversed) |
+
+### 8. Z linear actuator
+
+ECO-WORTHY 12 V, 18 in stroke, two wires to MD13S MA / MB. Unchanged. Internal end stops only.
+
+### 9. Kaleinavi 6-channel RF receiver (remote)
+
+**Confirmed:** in the box, 12 V powered, dry relay contacts, ~1 kΩ series resistors on the
+inputs (Pi build). Same wiring idea, just moved from Pi pins to ESP32 pins.
+
+| Terminal | Goes to | Wire | Status |
+|---|---|---|---|
+| +12 V | 12 V PSU + (through its branch fuse) | red | existing |
+| GND (power) | 12 V PSU V− | black | existing |
+| CH1 NO | ~1 kΩ → ESP32 D26 (REMOTE STOP / feed hold) | orange | Proposed |
+| CH2 NO | ~1 kΩ → ESP32 D27 (Z UP, hold to move) | orange | Proposed |
+| CH3 NO | ~1 kΩ → ESP32 D32 (Z DOWN, hold to move) | orange | Proposed |
+| CH4 NO | ~1 kΩ → ESP32 D33 (pump, reserved) | orange | Proposed, optional |
+| CH1–CH4 COM (commoned) | signal ground bus | green | Proposed |
+| CH5, CH6 | nothing | — | |
+| NC contacts | nothing | — | |
+
+Before connecting to the ESP32, check with the meter that every COM/NO is genuinely
+potential-free (no 12 V on it): it was a VERIFY item for the Pi too. Z UP / Z DOWN channels
+must be set to momentary on the receiver.
+
+### 10. 12→5 V buck converter
+
+**Confirmed:** in the box, fed the Pi 4 and display. Now it feeds only the ESP32.
+
+| Terminal | Goes to | Wire | Status |
+|---|---|---|---|
+| IN + | 12 V PSU + (through its branch fuse) | red | existing |
+| IN − | 12 V PSU V− | black | existing |
+| OUT + (5 V) | ESP32 VIN | red | Proposed |
+| OUT − | signal ground bus (and so ESP32 GND) | green | Proposed |
+
+Check the output is 5.0–5.2 V with the meter **before** connecting the ESP32.
+
+### 11. 12 V PSU
+
+**Confirmed:** one 12 V PSU. Rating **Unknown**.
+
+| Terminal | Goes to | Wire | Status |
+|---|---|---|---|
+| L, N, ⏚ | AC after the main switch (line, neutral, earth) | thick black, thick white, green | existing |
+| V+ | branch fuses → MD13S VB+, Kaleinavi +12 V, buck IN +, fan + | red | existing; fuse ratings **Unknown** |
+| V− | MD13S VB−, Kaleinavi GND, buck IN −, fan − | black | existing |
+
+### 12. 48 V PSUs (two)
+
+**Confirmed:** two 48 V PSUs feed the three drivers. **Unknown:** which PSU feeds which
+driver. The map shows PSU A → X and PSU B → Y1 + Y2 only as a placeholder: trace yours and
+correct the map.
+
+| Terminal | Goes to | Wire | Status |
+|---|---|---|---|
+| L, N, ⏚ | AC after the main switch | thick black, thick white, green | existing |
+| V+ | driver(s) +V | red "48V" | existing |
+| V− | driver(s) GND | black | existing |
+
+### 13. Enclosure fan
+
+12 V, always on with control power. + to 12 V PSU V+ (fused), − to V−. Existing.
+
+### 14. Mushroom E-stop, main switch, AC inlet and fuses
+
+**Confirmed:** 120 VAC → existing AC protection / fuses → hardwired mushroom E-stop → main
+switch → all three PSUs. Unchanged. It cuts every PSU, including the ESP32's 5 V, so after
+an E-stop the ESP32 reboots and must be homed again. The tablet keeps the job on its own
+battery, so it can carry on at the right lift.
+
+### 15. Galaxy Tab Active3 (host) and the Mac
+
+No wires. Both reach the ESP32 over Wi-Fi (Dirtworks on the bench, the ESP32's own
+"FluidNC" network or the tablet's hotspot off-grid). The tablet charges from its own charger.
+
+### Removed from the box
+
+Raspberry Pi 4, Arduino Uno and the 7" DSI touchscreen (and the Pi–Uno USB cable) come
+out. The ~1 kΩ remote resistors, the signal ground bus, the buck and the MD13S stay.
+
+---
+
+## Bench checks, in order (48 V off until step 5)
+
+1. Buck output reads 5.0–5.2 V with nothing connected. Then connect the ESP32 VIN / GND.
+2. ESP32 boots (tablet finds it). Limit alarm is expected until step 3.
+3. Limit switches wired: Unlock clears the alarm; pressing each switch by hand gives a limit
+   alarm. Proves each switch is on its own pin.
+4. Remote: hold Z UP / Z DOWN with the actuator **disconnected** and the meter on MD13S
+   PWM (≥ 3 V while held, < 0.5 V when released and while the ESP32 reboots). Then reconnect
+   the actuator and check direction. REMOTE STOP holds a jog.
+5. 48 V on, hand on the E-stop: jog each axis 10 mm slowly; check direction and distance.
+   Y1 and Y2 must move together without fighting.
+6. Home & square: X goes to its switch, then each Y side stops on its own switch.
+7. 50 back-and-forth moves, then check it returns to the same mark (no lost steps at 3.3 V).
+8. Measure the travel (Use current in the tablet's "Machine size and limits") and save.

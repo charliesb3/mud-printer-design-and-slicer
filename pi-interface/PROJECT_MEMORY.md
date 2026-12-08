@@ -807,6 +807,14 @@ was flashed on Dec 6 is lost; a second board is being flashed by Charlie from Te
 verified; it booted its FluidNC access point; the tablet app 0.1.12 found it, joined it to Dirtworks
 (DHCP address 192.168.1.230 that night, may change; use Find ESP32), and "Update ESP32 settings"
 over Wi-Fi worked (about 5 s, rebooted, found again). Limit switches not yet wired; no motion yet.
+Wiring for installing the ESP32 in the box (Charlie's request, 2026-12-07): `../esp32-fluidnc/WIRING.md`
+(every device, every terminal, with Confirmed / Proposed / Assumed / Unknown labels and the bench
+check order) and the color-coded map `../esp32-fluidnc/wiring-map.svg` / `.png`, drawn by
+`../esp32-fluidnc/wiring/make_wiring_map.py`. Colors: DC+ red, DC− power return black, signal ground
+and earth green, AC line thick black, AC neutral thick white. Open hardware items carried over: which
+48 V PSU feeds which driver, 12 V branch fuse ratings, which conductors the E-stop breaks, earth bonding,
+MD13S 10 kΩ pull-down still to be fitted and measured. Confirmed 2026-12-07: ESP32 3V3 drives ~25 mA
+through a DM556T PUL+ input (needle meter), so no 5 V shifter is needed.
 
 Operator decision 2026-12-04: replace the Pi + Uno with ONE ESP32 DevKit V1
 running FluidNC (X, Y1, Y2 with own limit switches for auto-squaring, X limit,
