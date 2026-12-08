@@ -162,7 +162,7 @@ section(1330, 1100, 1170, 230, "Limit switches (all three, NC)")
 # ------------------------------------------------------------------ AC side
 box("ac", 40, 120, 200, 140, "AC inlet (plug)", "120 VAC",
     right=[("L", "L (line)", 170), ("N", "N (neutral)", 200), ("PE", "PE (earth)", 230)], first=170)
-box("sw", 330, 110, 230, 160, "Main power switch", "ON / OFF · mushroom lever on OFF",
+box("sw", 330, 110, 190, 160, "Main power switch", "ON / OFF, lever on OFF",
     left=[("Lin", "L in", 170), ("Nin", "N in", 200)], right=[("Lout", "L out", 170), ("Nout", "N out", 200)],
     status="switches L and N (Assumed)")
 wire("acL", "ac.L", "sw.Lin")
@@ -187,9 +187,10 @@ for k, (y0, y1, col, lab) in STRIPS.items():
     text(RX0 + 60 + (RW - 130) / 2, (y0 + y1) / 2 + 4, lab.split(" (")[0], 12, "middle", "bold", "#333")
 wire("pe", "ac.PE", "acr.PE", via=[("x", 262), ("y", 290), ("x", 680), ("y", 360)])
 # main fuse in L between the switch and the rail
-wire("acL", "sw.Lout", "acr.L")
-parts.append('<rect x="610" y="162" width="44" height="16" fill="#fff6e8" stroke="#333" stroke-width="2"/>')
-text(632, 155, "15 A slow-blow", 11, "middle", "bold")
+box("fmain", 555, 110, 110, 80, "Fuse", "15 A slow-blow", left=[("in", "", 170)], right=[("out", "", 170)],
+    fill="#fff6e8")
+wire("acL", "sw.Lout", "fmain.in")
+wire("acL", "fmain.out", "acr.L")
 wire("acN", "sw.Nout", "acr.N", via=[("x", 680)])
 x0, y0 = P["acr.PEf"]
 tag("acr.PEf", 0, "", kind="pe") if False else None
@@ -198,9 +199,9 @@ parts.append(f'<line x1="{x0 + 10}" y1="{y0}" x2="{x0 + 10}" y2="{y0 + 100}" str
 text(x0 + 6, y0 + 104, "metal box frame ←", 12, "end", "bold", "#1e7e34")
 
 # 12 V branch: tapped from the main switch INPUT screws
-box("s12", 330, 470, 150, 80, "12 V switch", "line only",
+box("s12", 330, 470, 170, 80, "Electronics switch", "120 V L, to 12 V PSU",
     left=[("in", "in", 520)], right=[("out", "out", 520)])
-box("f12", 520, 470, 110, 80, "Fuse", "5 A slow-blow", left=[("in", "", 520)], right=[("out", "", 520)],
+box("f12", 530, 470, 110, 80, "Fuse", "5 A slow-blow", left=[("in", "", 520)], right=[("out", "", 520)],
     fill="#fff6e8")
 wire("acL", (300, 170), "s12.in", via=[("y", 520)])
 dot((300, 170))
