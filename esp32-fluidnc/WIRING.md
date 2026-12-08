@@ -295,7 +295,7 @@ As built (Charlie, 2026-12-08), replacing the older description:
   then a fuse (rating **Unknown**), to the 12 V PSU; N goes straight to the 12 V PSU. This lets
   the electronics run with the 48 V supplies off.
 
-**Safety consequence (raised 2026-12-08, decision with Charlie):** the main switch / STOP does
+**Safety consequence (raised and decided 2026-12-08: Charlie keeps it as wired; the big STOP is for serious mechanical failure, and the 12 V side staying on is wanted so the ESP32 can be worked on with the 48 V off):** the main switch / STOP does
 **not** turn off the 12 V side, so the ESP32, the receiver and the MD13S / Z actuator stay
 powered after STOP. Only the steppers lose power. The two ways out: move the 12 V tap to the
 output side of the main switch (keeping the 12 V switch for "electronics only"), or keep it and
