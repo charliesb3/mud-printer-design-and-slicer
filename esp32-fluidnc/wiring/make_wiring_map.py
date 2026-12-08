@@ -284,15 +284,20 @@ def strip(x, y0, y1, w, col, label):
 
 # 12 V rail: a + strip and a − strip (12 V − drawn black: the parts treat it as supply minus)
 box("r12", 40, 770, 220, 200, "12 V DIN rail", "",
-    top=[("+in", "")], left=[("+rx", "+ → rx", 830), ("+md", "+ → Z", 855), ("-rx", "− → rx", 915), ("-md", "− → Z", 945)],
-    right=[("+bk", "+ → buck", 830), ("-in", "− from PSU", 910), ("-bk", "− → buck", 940)], fill="#fff2f2")
+    top=[("+fan", ""), ("+in", "")], left=[("+rx", "+ → rx", 830), ("+md", "+ → Z", 855), ("-rx", "− → rx", 915), ("-md", "− → Z", 945)],
+    right=[("+bk", "+ → buck", 830), ("-fan", "− → fan", 895), ("-in", "− from PSU", 920), ("-bk", "− → buck", 945)], fill="#fff2f2")
 strip(112, 800, 875, 64, C["dc+"], "+ strip")
 strip(112, 885, 962, 64, "#333", "− strip")
 wire("dc+", "p12.V+", "r12.+in", via=[("y", 730), ("x", P["r12.+in"][0])])
-wire("dc-", "p12.V-", "r12.-in", via=[("y", 745), ("x", 280)])
+wire("dc-", "p12.V-", "r12.-in", via=[("y", 745), ("x", 302)])
 box("bk", 320, 770, 160, 190, "DC-DC buck", "12–24 V in → 5 V",
-    left=[("in+", "IN+", 830), ("in-", "IN−", 940)], right=[("o+", "OUT+", 830), ("o-", "OUT−", 930)])
+    left=[("in+", "IN+", 830), ("in-", "IN−", 945)], right=[("o+", "OUT+", 830), ("o-", "OUT−", 930)])
 wire("dc+", "r12.+bk", "bk.in+")
+# enclosure fan (Charlie, 2026-12-08): + and − straight off the 12 V rail, cools the PSUs and drivers
+box("fan", 53, 590, 180, 90, "12 V fan", "cools the PSUs and drivers",
+    bottom=[("+", "+"), ("-", "−")])
+wire("dc+", "r12.+fan", "fan.+")
+wire("dc-", "r12.-fan", "fan.-", via=[("x", 290), ("y", 712), ("x", P["fan.-"][0])])
 wire("dc-", "r12.-bk", "bk.in-")
 
 # 5 V rail: a + strip and a ground (green) strip; the ESP32 sits on this DIN rail

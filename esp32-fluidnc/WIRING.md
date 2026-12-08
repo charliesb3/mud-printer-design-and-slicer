@@ -260,8 +260,8 @@ main switch (see 14), so the main switch / STOP does not turn it off.
 | L | 12 V switch → fuse → main switch **L in** screw | thick black | Confirmed (Charlie, 2026-12-08); fuse rating **Unknown** |
 | N | main switch **N in** screw (unswitched) | thick white | Confirmed (Charlie, 2026-12-08) |
 | ⏚ (PE) | 120 V DIN rail PE block | green | Confirmed |
-| V+ | 12 V DIN rail + → receiver +12 V, MD13S VB+, buck IN + | red | Confirmed |
-| V− | 12 V DIN rail − → receiver −, MD13S VB−, buck IN − | black | Confirmed |
+| V+ | 12 V DIN rail + → receiver +12 V, MD13S VB+, buck IN +, fan + | red | Confirmed |
+| V− | 12 V DIN rail − → receiver −, MD13S VB−, buck IN −, fan − | black | Confirmed |
 
 ### 12. 48 V PSUs (two)
 
@@ -278,8 +278,12 @@ straight from the PSU terminals (no splices).
 
 ### 13. Enclosure fan
 
-**Unknown (2026-12-08):** an enclosure fan was in the older records, but Charlie's as-built
-description does not mention one, so it is off the map. Add it back if it is there.
+**Confirmed (Charlie, 2026-12-08, just added):** one 12 V fan to cool the PSUs and drivers.
+
+| Terminal | Goes to | Wire | Status |
+|---|---|---|---|
+| + | 12 V DIN rail + strip | red | Confirmed |
+| − | 12 V DIN rail − strip | black | Confirmed |
 
 ### 14. AC inlet, main switch / STOP, 12 V switch and the 120 V DIN rail
 
