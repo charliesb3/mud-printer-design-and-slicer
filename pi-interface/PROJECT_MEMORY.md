@@ -813,7 +813,7 @@ check order) and the color-coded map `../esp32-fluidnc/wiring-map.svg` / `.png`,
 `../esp32-fluidnc/wiring/make_wiring_map.py`. Colors: DC+ red, DC− power return black, signal ground
 and earth green, AC line thick black, AC neutral thick white. Open hardware items carried over: which
 48 V PSU feeds which driver, 12 V branch fuse ratings, which conductors the E-stop breaks, earth bonding,
-MD13S 10 kΩ pull-down still to be fitted and measured. ESP32 power (Charlie, 2026-12-07): through its USB port from the buck's existing USB lead, as the Pi was; VIN unused. Confirmed 2026-12-07: ESP32 3V3 drives ~25 mA
+MD13S 10 kΩ pull-down still to be fitted and measured. ESP32 power (Charlie, 2026-12-07, final): wired, buck OUT+ 5 V → VIN, OUT− → GND and the ground bus; the buck's USB lead is no longer used. Never VIN and USB at once (box off before plugging in the Mac); never 5 V on 3V3. Confirmed 2026-12-07: ESP32 3V3 drives ~25 mA
 through a DM556T PUL+ input (needle meter), so no 5 V shifter is needed. Remote CH5 → D5 and CH6 → D15 (each through ~1 kΩ, COMs to the ground bus) wired in on paper 2026-12-07 at Charlie's request, no function yet; adding one later is a config change only.
 
 Operator decision 2026-12-04: replace the Pi + Uno with ONE ESP32 DevKit V1

@@ -69,8 +69,8 @@ Left row (top to bottom):
 | D14 | 14 | Y1 limit switch NC | yellow | Proposed |
 | D12 | 12 | nothing (boot pin, avoid) | — | |
 | D13 | 13 | X limit switch NC | yellow | Proposed |
-| GND | — | signal ground bus | green | Proposed |
-| VIN | — | nothing (power comes in through the USB port instead; never feed both) | — | Charlie, 2026-12-07 |
+| GND | — | buck OUT− and the signal ground bus (the GND pin next to VIN) | green | Proposed |
+| VIN | — | **buck OUT+ 5 V** (ESP32 power; 5 V only, never 12 V) | red | Charlie, 2026-12-07 (changed from USB power) |
 
 Right row (top to bottom):
 
@@ -89,16 +89,22 @@ Right row (top to bottom):
 | D2 | 2 | nothing (boot pin, on-board LED) | — | |
 | D15 | 15 | Kaleinavi CH6 NO (no function yet) through ~1 kΩ | orange | Proposed (Charlie: wire it now) |
 | GND | — | signal ground bus (second GND, optional) | green | Proposed |
-| 3V3 | — | nothing (do not power anything from it) | — | |
+| 3V3 | — | nothing: it is an output; never put 5 V on it, and do not power anything from it | — | |
 
-**Power: through the USB port**, from the 12→5 V buck's USB lead (Charlie, 2026-12-07: the box
-already has a powered USB lead from the buck, as the Pi had). Nothing on VIN. The USB lead's
-ground also joins the ESP32 GND to the buck's OUT−; keep the ESP32 GND → ground bus wire as
-well. The plug on Charlie's lead is USB-C; the DevKit V1's socket type on this board is
-**Unknown** (most are micro-USB), so an adapter or a different lead may be needed. To re-flash
-or read a boot log, unplug the box lead and plug in the Mac (don't power from both). All normal
-updates go over Wi-Fi from the tablet. Current draw about 0.25 A peak (Wi-Fi) is **Assumed**
-(typical for this module), well inside the buck that ran a Pi 4. Keep the antenna end of the
+**Power: through the VIN pin** (Charlie, 2026-12-07, later the same evening: wired in, not the USB
+lead). Buck OUT+ (5 V) → VIN, red; buck OUT− → the ESP32 GND pin next to VIN and the ground bus.
+The buck's old USB lead is not used. VIN and the USB port feed the same on-board 3.3 V regulator,
+so the board runs the same either way. Three cautions:
+1. **5 V only on VIN.** Never 5 V on the 3V3 pin (it is an output and skips the regulator), and
+   never 12 V anywhere on the board.
+2. **Never power it from VIN and USB at once.** To re-flash or read a boot log with the Mac,
+   switch the box off (or pull the VIN wire) first; on some copies of this board the buck could
+   push power back into the Mac's USB port. Normal updates go over Wi-Fi from the tablet and
+   need no cable.
+3. Check the polarity at the buck with the meter before the first connection.
+
+Current draw about 0.25 A peak (Wi-Fi) is **Assumed** (typical for this module), well inside the
+buck that ran a Pi 4. Keep the antenna end of the
 board (away from the USB) clear of metal if you can.
 
 ### 2. X stepper driver (DM556T)
@@ -220,14 +226,15 @@ must be set to momentary on the receiver.
 
 ### 10. 12→5 V buck converter
 
-**Confirmed:** in the box, fed the Pi 4 and display (through a USB lead). Now it feeds the ESP32 the same way. If it has a spare USB output and enough current (rating **Unknown**), it could also keep the tablet charged; otherwise the tablet uses its own charger.
+**Confirmed:** in the box, fed the Pi 4 and display (through a USB lead). Now it feeds the ESP32 through its VIN pin (Charlie, 2026-12-07); the USB lead is no longer used. If it has a spare USB output and enough current (rating **Unknown**), it could also keep the tablet charged; otherwise the tablet uses its own charger.
 
 | Terminal | Goes to | Wire | Status |
 |---|---|---|---|
 | IN + | 12 V PSU + (through its branch fuse) | red | existing |
 | IN − | 12 V PSU V− | black | existing |
-| OUT (USB lead) | ESP32 USB port (5 V and ground) | USB cable | Charlie's existing lead, 2026-12-07 |
-| OUT − | signal ground bus | green | Proposed |
+| OUT + (5 V) | ESP32 VIN | red | Charlie, 2026-12-07 |
+| OUT − | ESP32 GND (next to VIN) and the signal ground bus | green | Proposed |
+| USB lead | nothing (not used any more; tuck it away or remove it) | — | Charlie, 2026-12-07 |
 
 Check the output is 5.0–5.2 V with the meter **before** connecting the ESP32.
 
@@ -278,7 +285,7 @@ out. The ~1 kΩ remote resistors, the signal ground bus, the buck and the MD13S 
 
 ## Bench checks, in order (48 V off until step 5)
 
-1. Buck output reads 5.0–5.2 V with nothing connected. Then plug its USB lead into the ESP32.
+1. Buck output reads 5.0–5.2 V, + on OUT+, with nothing connected. Then connect OUT+ → VIN and OUT− → GND.
 2. ESP32 boots (tablet finds it). Limit alarm is expected until step 3.
 3. Limit switches wired: Unlock clears the alarm; pressing each switch by hand gives a limit
    alarm. Proves each switch is on its own pin.

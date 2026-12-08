@@ -168,13 +168,13 @@ EX, EY, EW = 760, 620, 330
 left_pins = [("EN", "EN"), ("VP", "VP"), ("VN", "VN"), ("D34", "D34"), ("D35", "D35"),
              ("D32", "D32  Z DOWN"), ("D33", "D33  CH4 (res.)"), ("D25", "D25  Z DIR"),
              ("D26", "D26  STOP"), ("D27", "D27  Z UP"), ("D14", "D14  Y1 limit"),
-             ("D12", "D12"), ("D13", "D13  X limit"), ("GND", "GND"), ("VIN", "VIN  (not used)")]
+             ("D12", "D12"), ("D13", "D13  X limit"), ("GND", "GND"), ("VIN", "VIN  5 V in")]
 right_pins = [("D23", "Z PWM  D23"), ("D22", "Y2 DIR  D22"), ("TX0", "TX0"), ("RX0", "RX0"),
               ("D21", "Y2 STEP  D21"), ("D19", "Y1 DIR  D19"), ("D18", "Y1 STEP  D18"),
               ("D5", "CH5 (spare)  D5"), ("TX2", "X DIR  TX2 (17)"), ("RX2", "X STEP  RX2 (16)"),
               ("D4", "Y2 limit  D4"), ("D2", "D2"), ("D15", "CH6 (spare)  D15"), ("GND2", "GND"), ("3V3", "3V3")]
 box("esp", EX, EY, EW, 15 * 34 + 90, "ESP32 DevKit V1", "FluidNC v4.1.1 + MudZ · on screw breakout",
-    left=left_pins, right=right_pins, bottom=[("USB", "USB port: 5 V in")], pitch=34, first=EY + 70,
+    left=left_pins, right=right_pins, bottom=[("USB", "USB: Mac only, box off")], pitch=34, first=EY + 70,
     fill="#eef4ff")
 text(EX + EW / 2, EY + 58, "USB end at the bottom · check your silkscreen", 11, "middle", fill="#a33", italic=True)
 for n in ("EN", "VP", "VN", "D34", "D35", "D12"):
@@ -265,7 +265,7 @@ box("bk", 380, 1100, 190, 120, "12→5 V buck", "existing (fed the Pi)",
 wire("dc+", "fu.buck", "bk.in+", via=[("y", 660), ("x", 360), ("y", P["bk.in+"][1])])
 wire("dc-", "bk.in-", (VM_X, 1240), via=[("x", 350), ("y", 1240)])
 dot((VM_X, 1240))
-wire("dc+", "bk.o+", "esp.USB", via=[("x", 740), ("y", 1250), ("x", P["esp.USB"][0])], label="5 V USB lead", lpos=0.5)
+wire("dc+", "bk.o+", "esp.VIN", via=[("x", 680)], label="5 V", lpos=0.3)
 wire("gnd", "bk.o-", "esp.GND", via=[("x", 650)])
 gnd_tag("esp.GND2", 70)
 
@@ -312,7 +312,7 @@ wire("lim", "esp.D4", "ly2.NC", via=[("x", 1100), ("y", 1505), ("x", P["ly2.NC"]
 # ------------------------------------------------------------------ ground bus box + legend
 box("gb", 40, 1530, 540, 250, "Signal ground bus (terminal strip)",
     "green · everything marked GND BUS lands on this one strip", fill="#eaf7ec")
-lines = ["ESP32 GND (both) + buck OUT− (also via the USB lead)", "X, Y1, Y2 drivers: PUL− and DIR−",
+lines = ["ESP32 GND (both) + buck OUT−", "X, Y1, Y2 drivers: PUL− and DIR−",
          "X, Y1, Y2 limit switches: C", "Kaleinavi CH1–CH6 COM", "MD13S logic GND + 10 kΩ pull-down",
          "NOT the 48 V V− (drivers stay opto-isolated)"]
 for i, s in enumerate(lines):
