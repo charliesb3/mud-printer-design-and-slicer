@@ -171,8 +171,8 @@ left_pins = [("EN", "EN"), ("VP", "VP"), ("VN", "VN"), ("D34", "D34"), ("D35", "
              ("D12", "D12"), ("D13", "D13  X limit"), ("GND", "GND"), ("VIN", "VIN  (not used)")]
 right_pins = [("D23", "Z PWM  D23"), ("D22", "Y2 DIR  D22"), ("TX0", "TX0"), ("RX0", "RX0"),
               ("D21", "Y2 STEP  D21"), ("D19", "Y1 DIR  D19"), ("D18", "Y1 STEP  D18"),
-              ("D5", "D5"), ("TX2", "X DIR  TX2 (17)"), ("RX2", "X STEP  RX2 (16)"),
-              ("D4", "Y2 limit  D4"), ("D2", "D2"), ("D15", "D15"), ("GND2", "GND"), ("3V3", "3V3")]
+              ("D5", "CH5 (spare)  D5"), ("TX2", "X DIR  TX2 (17)"), ("RX2", "X STEP  RX2 (16)"),
+              ("D4", "Y2 limit  D4"), ("D2", "D2"), ("D15", "CH6 (spare)  D15"), ("GND2", "GND"), ("3V3", "3V3")]
 box("esp", EX, EY, EW, 15 * 34 + 90, "ESP32 DevKit V1", "FluidNC v4.1.1 + MudZ · on screw breakout",
     left=left_pins, right=right_pins, bottom=[("USB", "USB port: 5 V in")], pitch=34, first=EY + 70,
     fill="#eef4ff")
@@ -232,8 +232,8 @@ dot((VM_X, 420))
 box("rx", 40, 700, 300, 330, "Kaleinavi RF receiver", "6-ch, 12 V, dry contacts",
     left=[("12", "+12V"), ("g", "GND (power)")],
     right=[("CH3", "CH3 NO  Z DOWN"), ("CH4", "CH4 NO  pump (res.)"), ("CH1", "CH1 NO  STOP"),
-           ("CH2", "CH2 NO  Z UP"), ("COM", "CH1–4 COM"), ("CH56", "CH5, CH6: empty")],
-    first=770, pitch=40, status="NC contacts unused")
+           ("CH2", "CH2 NO  Z UP"), ("COM", "CH1–6 COM"), ("CH5", "CH5 NO  spare"), ("CH6", "CH6 NO  spare")],
+    first=770, pitch=36, status="NC contacts unused")
 wire("dc+", "fu.rx", "rx.12", via=[("y", 640), ("x", 20), ("y", P["rx.12"][1])], label="12V", lpos=0.5)
 wire("dc-", "rx.g", (VM_X, 1050), via=[("x", 26), ("y", 1050)])
 dot((VM_X, 1050))
@@ -242,6 +242,23 @@ for ch, pin, xr in (("CH3", "D32", 520), ("CH4", "D33", 540), ("CH1", "D26", 560
     wire("rem", f"rx.{ch}", f"esp.{pin}", via=[("x", xr + 100), ("y", P[f"esp.{pin}"][1])])
     resistor(420, y0, "~1 kΩ")
 gnd_tag("rx.COM", 40)
+
+
+def tag(p, dx, label, kind="rem"):
+    """Off-sheet style connector: a short stub ending in a labelled tag."""
+    x, y = P[p]
+    ex = x + dx
+    parts.append(f'<line x1="{x}" y1="{y}" x2="{ex}" y2="{y}" stroke="{C[kind]}" stroke-width="2.5"/>')
+    tw = 8 * len(label) + 10
+    rx = ex - tw if dx < 0 else ex
+    parts.append(f'<rect x="{rx}" y="{y - 10}" width="{tw}" height="20" rx="4" fill="#fff" stroke="{C[kind]}" stroke-width="2"/>')
+    text(rx + tw / 2, y + 4, label, 11, "middle", "bold", "#b35400")
+
+
+for ch, pin in (("CH5", "D5"), ("CH6", "D15")):
+    resistor(420, P[f"rx.{ch}"][1], "~1 kΩ")
+    tag(f"rx.{ch}", 160, f"→ ESP32 {pin}")
+    tag(f"esp.{pin}", 24, f"← remote {ch} (~1 kΩ)")
 
 box("bk", 380, 1100, 190, 120, "12→5 V buck", "existing (fed the Pi)",
     left=[("in+", "IN+"), ("in-", "IN−")], right=[("o-", "OUT−"), ("o+", "OUT+ 5V")], first=1166 - 30, pitch=30)
@@ -296,7 +313,7 @@ wire("lim", "esp.D4", "ly2.NC", via=[("x", 1100), ("y", 1505), ("x", P["ly2.NC"]
 box("gb", 40, 1530, 540, 250, "Signal ground bus (terminal strip)",
     "green · everything marked GND BUS lands on this one strip", fill="#eaf7ec")
 lines = ["ESP32 GND (both) + buck OUT− (also via the USB lead)", "X, Y1, Y2 drivers: PUL− and DIR−",
-         "X, Y1, Y2 limit switches: C", "Kaleinavi CH1–CH4 COM", "MD13S logic GND + 10 kΩ pull-down",
+         "X, Y1, Y2 limit switches: C", "Kaleinavi CH1–CH6 COM", "MD13S logic GND + 10 kΩ pull-down",
          "NOT the 48 V V− (drivers stay opto-isolated)"]
 for i, s in enumerate(lines):
     text(64, 1600 + i * 28, ("• " if i < 5 else "✕ ") + s, 14, fill="#a00" if i == 5 else "#111")

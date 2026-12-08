@@ -82,11 +82,12 @@ Right row (top to bottom):
 | D21 | 21 | Y2 driver PUL+ | blue | Proposed |
 | D19 | 19 | Y1 driver DIR+ | purple | Proposed |
 | D18 | 18 | Y1 driver PUL+ | blue | Proposed |
-| D5 | 5 | nothing (boot pin, avoid) | — | |
+| D5 | 5 | Kaleinavi CH5 NO (no function yet) through ~1 kΩ | orange | Proposed (Charlie: wire it now) |
 | TX2 | 17 | X driver DIR+ | purple | Proposed |
 | RX2 | 16 | X driver PUL+ | blue | Proposed |
 | D4 | 4 | Y2 limit switch NC | yellow | Proposed |
-| D2, D15 | 2, 15 | nothing (boot pins, avoid) | — | |
+| D2 | 2 | nothing (boot pin, on-board LED) | — | |
+| D15 | 15 | Kaleinavi CH6 NO (no function yet) through ~1 kΩ | orange | Proposed (Charlie: wire it now) |
 | GND | — | signal ground bus (second GND, optional) | green | Proposed |
 | 3V3 | — | nothing (do not power anything from it) | — | |
 
@@ -202,9 +203,16 @@ inputs (Pi build). Same wiring idea, just moved from Pi pins to ESP32 pins.
 | CH2 NO | ~1 kΩ → ESP32 D27 (Z UP, hold to move) | orange | Proposed |
 | CH3 NO | ~1 kΩ → ESP32 D32 (Z DOWN, hold to move) | orange | Proposed |
 | CH4 NO | ~1 kΩ → ESP32 D33 (pump, reserved) | orange | Proposed, optional |
-| CH1–CH4 COM (commoned) | signal ground bus | green | Proposed |
-| CH5, CH6 | nothing | — | |
+| CH5 NO | ~1 kΩ → ESP32 D5 (no function yet) | orange | Proposed |
+| CH6 NO | ~1 kΩ → ESP32 D15 (no function yet) | orange | Proposed |
+| CH1–CH6 COM (commoned) | signal ground bus | green | Proposed |
 | NC contacts | nothing | — | |
+
+CH5 and CH6 (Charlie, 2026-12-07: wire all six now so later functions are software only).
+D5 and D15 are boot-strapping pins, but in a harmless way: pulled low at power-on they only
+change SDIO timing (D5) or silence the boot messages (D15), and the contacts are open at
+power-on anyway, so the ESP32's own pull-ups hold them at their normal level. No extra parts.
+(Alternative if ever needed: D34 / D35, which are input-only and need a 10 kΩ pull-up to 3V3 each.)
 
 Before connecting to the ESP32, check with the meter that every COM/NO is genuinely
 potential-free (no 12 V on it): it was a VERIFY item for the Pi too. Z UP / Z DOWN channels

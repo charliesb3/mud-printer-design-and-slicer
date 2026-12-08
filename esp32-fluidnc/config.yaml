@@ -113,4 +113,7 @@ mud_z:
   max_run_ms: 30000                    # same as the Pi's Z_MAX_RUN_S
 
 # Remote CH4 (pump), GPIO33: reserved, not configured yet.
-# Spare: GPIO 2, 5, 12, 15 (boot-strapping pins, avoid), 34-39 (input only, no pull-ups).
+# Remote CH5, GPIO5 and CH6, GPIO15: wired 2026-12-07, no function yet (use :low:pu when given one).
+#   Strapping pins, but only harmless at boot: GPIO5 low = SDIO timing, GPIO15 low = no boot log;
+#   the contacts are open at power-on, so the internal pull-ups keep the defaults.
+# Spare: GPIO 2, 12 (boot pins, avoid), 34-39 (input only, no pull-ups: add 10 k to 3V3 if used).
