@@ -72,6 +72,17 @@ public class MainActivity extends AppCompatActivity {
                 if (r.isForMainFrame()) { pageError = true; loaded = false; }
             }
             @Override
+            public boolean shouldOverrideUrlLoading(WebView v, WebResourceRequest r) {
+                // the controller page stays here; any other link (GitHub, the
+                // app update download) opens in Chrome
+                String url = r.getUrl().toString();
+                if (url.startsWith("http://127.0.0.1") || url.startsWith("data:")) return false;
+                try {
+                    startActivity(new Intent(Intent.ACTION_VIEW, r.getUrl()));
+                } catch (Exception ignored) { }
+                return true;
+            }
+            @Override
             public void onPageFinished(WebView v, String url) {
                 // only the real controller page counts, not the "Starting…"
                 // placeholder or an error page; until then retrySoon() keeps trying
