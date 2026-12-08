@@ -257,7 +257,7 @@ main switch (see 14), so the main switch / STOP does not turn it off.
 
 | Terminal | Goes to | Wire | Status |
 |---|---|---|---|
-| L | 12 V switch → fuse → main switch **L in** screw | thick black | Confirmed (Charlie, 2026-12-08); fuse rating **Unknown** |
+| L | 12 V switch → 5 A slow-blow fuse → main switch **L in** screw | thick black | Confirmed (Charlie, 2026-12-08); fuse rating is the design value |
 | N | main switch **N in** screw (unswitched) | thick white | Confirmed (Charlie, 2026-12-08) |
 | ⏚ (PE) | 120 V DIN rail PE block | green | Confirmed |
 | V+ | 12 V DIN rail + → receiver +12 V, MD13S VB+, buck IN +, fan + | red | Confirmed |
@@ -294,13 +294,14 @@ As built (Charlie, 2026-12-08), replacing the older description:
 - **Main power switch:** one unit with ON and OFF buttons; OFF has a large plastic lever
   (mushroom-style) that pushes it. Charlie believes it switches **both L and N** (**Assumed**).
   Its outputs go to the L and N strips of the 120 V DIN rail, with a **fuse** on the way
-  (Charlie, 2026-12-08; drawn in L, which conductor is **Assumed**; rating **Unknown**).
+  (Charlie, 2026-12-08; drawn in L, which conductor is **Assumed**). Design rating:
+  **15 A slow-blow (time-delay)**, see "Fuse sizes" below.
 - **120 V DIN rail:** three strips of terminal blocks (L, N, PE) with separators; every line
   wire leaves the L strip, every neutral the N strip, every earth the PE strip. L and N each feed 48 V PSU A and 48 V
   PSU B. PE has five connections: the plug, the 12 V PSU, 48 V PSU A, 48 V PSU B and the metal
   box frame.
 - **12 V branch:** from the main switch **input** screws, L goes through a separate 12 V switch,
-  then a fuse (rating **Unknown**), to the 12 V PSU; N goes straight to the 12 V PSU. This lets
+  then a fuse (design rating **5 A slow-blow**), to the 12 V PSU; N goes straight to the 12 V PSU. This lets
   the electronics run with the 48 V supplies off.
 
 **Safety consequence (raised and decided 2026-12-08: Charlie keeps it as wired; the big STOP is for serious mechanical failure, and the 12 V side staying on is wanted so the ESP32 can be worked on with the 48 V off):** the main switch / STOP does
@@ -308,6 +309,20 @@ As built (Charlie, 2026-12-08), replacing the older description:
 powered after STOP. Only the steppers lose power. The two ways out: move the 12 V tap to the
 output side of the main switch (keeping the 12 V switch for "electronics only"), or keep it and
 treat STOP as motors-only, with Z stopped by the remote STOP / software.
+
+### Fuse sizes (design values, Charlie 2026-12-08: "make it part of the permanent design")
+
+Fuses protect the **wire** first, so the rating must not exceed what the thinnest wire after the
+fuse can carry, and must sit above the normal draw of what it feeds. Use **slow-blow (time-delay)**
+fuses on both: PSU switch-on inrush blows fast fuses.
+
+| Fuse | Rating | Why | Condition to check |
+|---|---|---|---|
+| Main (after the main switch, feeds both 48 V PSUs) | **15 A slow-blow** | Matches a 15 A wall circuit and 14 AWG wire; the two 48 V PSUs together draw well under it in normal running | Wire from the fuse to the rail and PSUs is **14 AWG or thicker**; if any of it is 16 AWG use **10 A**. The two PSUs' nameplate input currents ("AC input … A") added together should be below the rating. |
+| 12 V branch (after the 12 V switch) | **5 A slow-blow** | The 12 V PSU draws ~1–2 A from the wall even with the actuator running; 5 A rides through inrush and still protects 18 AWG | Wire on this branch is **18 AWG or thicker**; the 12 V PSU's nameplate input current is below 5 A. |
+
+Status: **Proposed** design values; the PSU wattages and the wire gauges are **Unknown**, so read the
+three PSU nameplates and the wire markings once and note them here.
 
 ### 15. Galaxy Tab Active3 (host) and the Mac
 
