@@ -168,55 +168,71 @@ box("sw", 330, 110, 230, 160, "Main power switch", "ON / OFF · mushroom lever o
     status="switches L and N (Assumed)")
 wire("acL", "ac.L", "sw.Lin")
 wire("acN", "ac.N", "sw.Nin")
+text(40, 300, "The 12 V branch is taken", 13, fill="#a00", weight="bold")
+text(40, 318, "BEFORE the main switch, so", 13, fill="#a00", weight="bold")
+text(40, 336, "STOP turns off only the 48 V", 13, fill="#a00", weight="bold")
+text(40, 354, "side (Charlie's choice).", 13, fill="#a00", weight="bold")
 
+# 120 V DIN rail drawn as three strips: every wire of one kind leaves its own strip
 RX0, RW = 700, 260
-box("acr", RX0, 100, RW, 490, "120 V DIN rail", "", status="terminal blocks, separators between",
-    left=[("PE", "PE in (plug)", 145), ("L", "L in", 170), ("N", "N in", 200)],
-    right=[("PEa", "PE → 48 V PSU A", 160), ("La", "L → PSU A", 190), ("Na", "N → PSU A", 220),
-           ("PEb", "PE → 48 V PSU B", 350), ("Lb", "L → PSU B", 380), ("Nb", "N → PSU B", 410),
-           ("PEf", "PE → metal box frame", 460), ("PE12", "PE → 12 V PSU", 540)])
-wire("pe", "ac.PE", "acr.PE", via=[("y", 100), ("x", 680), ("y", 145)])
-wire("acL", "sw.Lout", "acr.L", label="L (switched)", lpos=0.5)
-wire("acN", "sw.Nout", "acr.N", label="N (switched)", lpos=0.5)
-tag("acr.PEf", 16, "→ metal frame", kind="pe")
+STRIPS = {"L": (140, 200, "#222", "L strip (line)"), "N": (220, 280, "#fff", "N strip (neutral)"),
+          "PE": (300, 420, C["pe"], "PE strip (earth)")}
+box("acr", RX0, 100, RW, 360, "120 V DIN rail", "", status="terminal blocks, separators between strips",
+    left=[("L", "L in", 170), ("N", "N in", 250), ("PE", "PE in (plug)", 360)],
+    right=[("La", "→ PSU A", 160), ("Lb", "→ PSU B", 182),
+           ("Na", "→ PSU A", 240), ("Nb", "→ PSU B", 262),
+           ("PEa", "→ PSU A", 318), ("PEb", "→ PSU B", 342), ("PE12", "→ 12 V PSU", 366), ("PEf", "→ frame", 390)])
+for k, (y0, y1, col, lab) in STRIPS.items():
+    parts.append(f'<rect x="{RX0 + 60}" y="{y0 + 4}" width="{RW - 130}" height="{y1 - y0 - 8}" rx="4" '
+                 f'fill="{col}" stroke="#555" stroke-width="1.5" opacity="0.18"/>')
+    text(RX0 + 60 + (RW - 130) / 2, (y0 + y1) / 2 + 4, lab.split(" (")[0], 12, "middle", "bold", "#333")
+wire("pe", "ac.PE", "acr.PE", via=[("y", 100), ("x", 680), ("y", 360)])
+# main fuse in L between the switch and the rail
+wire("acL", "sw.Lout", "acr.L")
+parts.append('<rect x="610" y="162" width="44" height="16" fill="#fff6e8" stroke="#333" stroke-width="2"/>')
+text(632, 155, "fuse (L)", 11, "middle")
+wire("acN", "sw.Nout", "acr.N", via=[("x", 680)])
+x0, y0 = P["acr.PEf"]
+tag("acr.PEf", 0, "", kind="pe") if False else None
+parts.append(f'<line x1="{x0}" y1="{y0}" x2="{x0 + 10}" y2="{y0}" stroke="{C["pe"]}" stroke-width="4"/>')
+parts.append(f'<line x1="{x0 + 10}" y1="{y0}" x2="{x0 + 10}" y2="{y0 + 100}" stroke="{C["pe"]}" stroke-width="4"/>')
+text(x0 + 6, y0 + 104, "metal box frame ←", 12, "end", "bold", "#1e7e34")
 
 # 12 V branch: tapped from the main switch INPUT screws
-box("s12", 330, 320, 150, 80, "12 V switch", "line only",
-    left=[("in", "in", 370)], right=[("out", "out", 370)])
-box("f12", 520, 320, 110, 80, "Fuse", "rating Unknown", left=[("in", "", 370)], right=[("out", "", 370)],
+box("s12", 330, 470, 150, 80, "12 V switch", "line only",
+    left=[("in", "in", 520)], right=[("out", "out", 520)])
+box("f12", 520, 470, 110, 80, "Fuse", "rating Unknown", left=[("in", "", 520)], right=[("out", "", 520)],
     fill="#fff6e8")
-wire("acL", (300, 170), "s12.in", via=[("y", 370)])
+wire("acL", (300, 170), "s12.in", via=[("y", 520)])
 dot((300, 170))
 wire("acL", "s12.out", "f12.in")
-wire("acN", (285, 200), (1060, 600), via=[("y", 700), ("x", 1045), ("y", 600)])
+wire("acN", (285, 200), (1100, 600), via=[("y", 700), ("x", 1092)])
 dot((285, 200))
-text(40, 440, "The 12 V branch is taken from the main switch's", 13, fill="#a00", weight="bold")
-text(40, 458, "INPUT screws: the big STOP does not turn off 12 V", 13, fill="#a00", weight="bold")
-text(40, 476, "(ESP32, receiver and MD13S / Z stay powered).", 13, fill="#a00", weight="bold")
 
-PX, PW = 1060, 220
-psu_ports = lambda y: [("PE", "PE", y + 60), ("L", "L", y + 90), ("N", "N", y + 120)]
-box("pA", PX, 100, PW, 150, "48 V PSU A", "rating Unknown", left=psu_ports(100),
-    right=[("V+", "V+", 160), ("V-", "V−", 190)])
-box("pB", PX, 290, PW, 150, "48 V PSU B", "rating Unknown", left=psu_ports(290),
-    right=[("V+", "V+", 350), ("V-", "V−", 380)])
-box("p12", PX, 480, PW, 160, "12 V PSU", "rating Unknown", left=psu_ports(480),
-    bottom=[("V+", "V+"), ("V-", "V−")])
-for k, a, b, c in (("pA", "PEa", "La", "Na"), ("pB", "PEb", "Lb", "Nb")):
-    wire("pe", f"acr.{a}", f"{k}.PE")
-    wire("acL", f"acr.{b}", f"{k}.L")
-    wire("acN", f"acr.{c}", f"{k}.N")
-wire("pe", "acr.PE12", "p12.PE")
-wire("acL", "f12.out", "p12.L", via=[("x", 650), ("y", 680), ("x", 1030)])
+PX, PW = 1100, 180
+psu_ports = lambda y: [("L", "L", y + 60), ("N", "N", y + 90), ("PE", "PE", y + 120)]
+box("pA", PX, 100, PW, 160, "48 V PSU A", "feeds X and Y1", left=psu_ports(100),
+    right=[("V+1", "V+ (X)", 150), ("V+2", "V+ (Y1)", 175), ("V-1", "V− (X)", 205), ("V-2", "V− (Y1)", 230)])
+box("pB", PX, 290, PW, 150, "48 V PSU B", "feeds Y2", left=psu_ports(290),
+    right=[("V+", "V+ (Y2)", 360), ("V-", "V− (Y2)", 390)])
+box("p12", PX, 480, PW, 160, "12 V PSU", "rating Unknown",
+    left=[("PE", "PE", 540), ("L", "L", 570), ("N", "N", 600)], bottom=[("V+", "V+"), ("V-", "V−")])
+lanes = {"La": 985, "Na": 1000, "PEa": 1015, "Lb": 1030, "Nb": 1045, "PEb": 1060}
+for k, sfx in (("pA", "a"), ("pB", "b")):
+    wire("acL", f"acr.L{sfx}", f"{k}.L", via=[("x", lanes['L' + sfx])])
+    wire("acN", f"acr.N{sfx}", f"{k}.N", via=[("x", lanes['N' + sfx])])
+    wire("pe", f"acr.PE{sfx}", f"{k}.PE", via=[("x", lanes['PE' + sfx])])
+wire("pe", "acr.PE12", "p12.PE", via=[("x", 1074)])
+wire("acL", "f12.out", "p12.L", via=[("x", 650), ("y", 680), ("x", 1083)])
 
 # ------------------------------------------------------------------ drivers + motors
 DX, DW, DH = 1500, 260, 280
 drv_left = [("PUL+", "PUL+"), ("PUL-", "PUL−"), ("DIR+", "DIR+"), ("DIR-", "DIR−"),
             ("ENA", "ENA± (empty)"), ("V+", "+V 48 V"), ("GND", "GND (48 V −)")]
 drv_right = [("A+", "A+"), ("A-", "A−"), ("B+", "B+"), ("B-", "B−")]
-for key, title, y, src in (("y2", "Y2 driver DM556T", 100, "B"), ("y1", "Y1 driver DM556T", 420, "B"),
+for key, title, y, src in (("y2", "Y2 driver DM556T", 100, "B"), ("y1", "Y1 driver DM556T", 420, "A"),
                            ("x", "X driver DM556T", 740, "A")):
-    box(key, DX, y, DW, DH, title, f"48 V from PSU {src} (VERIFY) · DIPs as they are",
+    box(key, DX, y, DW, DH, title, f"48 V from PSU {src} · DIPs as they are",
         left=drv_left, right=drv_right, first=y + 70, pitch=30)
     gnd_tag(f"{key}.PUL-", -14)
     gnd_tag(f"{key}.DIR-", -14)
@@ -227,15 +243,14 @@ for key, title, y in (("my2", "Y2 motor", 100), ("my1", "Y1 motor", 420), ("mx",
     for i, n in enumerate(("A+", "A-", "B+", "B-")):
         wire("coil", f"{d}.{n}", f"{key}.{n}", label="coil" if i == 0 else None, lpos=0.5)
 
-# 48 V: PSU A → X, PSU B → Y1 + Y2 (which PSU feeds which: VERIFY)
-wire("dc+", "pA.V+", "x.V+", via=[("x", 1300)])
-wire("dc-", "pA.V-", "x.GND", via=[("x", 1315)])
-wire("dc+", "pB.V+", "y2.V+", via=[("x", 1330)])
-wire("dc+", (1330, 350), "y1.V+")
-dot((1330, 350))
-wire("dc-", "pB.V-", "y2.GND", via=[("x", 1345)])
-wire("dc-", (1345, 380), "y1.GND")
-dot((1345, 380))
+# 48 V (Charlie, 2026-12-08): PSU A → X and Y1, PSU B → Y2, so Y2's draw is split from Y1's.
+# Each driver has its own V+ / V− pair straight from its PSU (no forks).
+wire("dc+", "pA.V+1", "x.V+", via=[("x", 1300)])
+wire("dc+", "pA.V+2", "y1.V+", via=[("x", 1310)])
+wire("dc-", "pA.V-1", "x.GND", via=[("x", 1320)])
+wire("dc-", "pA.V-2", "y1.GND", via=[("x", 1330)])
+wire("dc+", "pB.V+", "y2.V+", via=[("x", 1345)])
+wire("dc-", "pB.V-", "y2.GND", via=[("x", 1355)])
 
 # ------------------------------------------------------------------ ESP32
 EX, EY, EW = 940, 780, 320
@@ -259,30 +274,28 @@ sig = [("D22", "y2.DIR+", "dir"), ("D21", "y2.PUL+", "step"), ("D19", "y1.DIR+",
        ("D18", "y1.PUL+", "step"), ("TX2", "x.DIR+", "dir"), ("RX2", "x.PUL+", "step")]
 for i, (pin, dst, kind) in enumerate(sig):
     wire(kind, f"esp.{pin}", dst, via=[("x", 1390 + 10 * i)])
-tag("esp.D5", 14, "← CH5")
-tag("esp.D15", 14, "← CH6")
 
 # ------------------------------------------------------------------ 12 V rail, buck, 5 V rail, USB-C
 box("r12", 40, 770, 220, 200, "12 V DIN rail", "+ and − terminal blocks",
     right=[("+in", "+ from PSU", 835), ("-in", "− from PSU", 860), ("+bk", "+ → buck", 890), ("-bk", "− → buck", 920)],
     bottom=[("+rx", "+rx"), ("-rx", "−rx"), ("+md", "+Z"), ("-md", "−Z")], fill="#fff2f2")
 wire("dc+", "p12.V+", "r12.+in", via=[("y", 720), ("x", 280)])
-wire("dc-", "p12.V-", "r12.-in", via=[("y", 730), ("x", 292)])
+wire("gnd", "p12.V-", "r12.-in", via=[("y", 730), ("x", 292)])
 box("bk", 320, 830, 160, 110, "DC-DC buck", "12–24 V in → 5 V",
     left=[("in+", "IN+", 890), ("in-", "IN−", 920)], right=[("o+", "OUT+", 890), ("o-", "OUT−", 920)])
 wire("dc+", "r12.+bk", "bk.in+")
-wire("dc-", "r12.-bk", "bk.in-")
+wire("gnd", "r12.-bk", "bk.in-")
 box("r5", 520, 770, 200, 230, "5 V DIN rail", "", status="3 × +, 4 × −",
     left=[("+in", "+ in", 890), ("-in", "− in", 920)],
     right=[("+u", "+ → USB-C", 820), ("-u", "− → USB-C", 850), ("+e", "+ → ESP VIN", 900),
            ("-e", "− → ESP GND", 930), ("-l", "− loop tie", 960)], fill="#fff2f2")
 wire("dc+", "bk.o+", "r5.+in")
-wire("dc-", "bk.o-", "r5.-in")
+wire("gnd", "bk.o-", "r5.-in")
 gnd_tag("r5.-l", 14)
 box("usb", 760, 770, 140, 90, "USB-C lead", "charges the tablet",
     left=[("+", "+", 820), ("-", "−", 850)])
 wire("dc+", "r5.+u", "usb.+")
-wire("dc-", "r5.-u", "usb.-")
+wire("gnd", "r5.-u", "usb.-")
 wire("dc+", "r5.+e", "esp.VIN", via=[("x", 915)], label="5 V", lpos=0.5)
 wire("gnd", "r5.-e", "esp.GND", via=[("x", 927)])
 
@@ -297,35 +310,37 @@ box("rx", 40, 1060, 330, 400, "Kaleinavi RF receiver", "6-ch, 12 V, dry contacts
 for i in range(1, 7):
     gnd_tag(f"rx.CH{i}c", 14)
 wire("dc+", "r12.+rx", "rx.12", via=[("y", 1000), ("x", 20)])
-wire("dc-", "r12.-rx", "rx.g", via=[("y", 1012), ("x", 28)])
+wire("gnd", "r12.-rx", "rx.g", via=[("y", 1012), ("x", 28)])
 for ch, pin, xl in (("CH1", "D26", 700), ("CH2", "D27", 720), ("CH3", "D32", 740), ("CH4", "D33", 760)):
     resistor(440, P[f"rx.{ch}"][1], "~1 kΩ each" if ch == "CH1" else "")
     wire("rem", f"rx.{ch}", f"esp.{pin}", via=[("x", xl)])
-for ch, pin in (("CH5", "D5"), ("CH6", "D15")):
+for ch, pin, xl, yl, xr in (("CH5", "D5", 790, 1395, 1340), ("CH6", "D15", 800, 1405, 1350)):
     resistor(440, P[f"rx.{ch}"][1], "")
-    tag(f"rx.{ch}", 140, f"→ ESP32 {pin}")
+    wire("rem", f"rx.{ch}", f"esp.{pin}", via=[("x", xl), ("y", yl), ("x", xr)])
 
 # ------------------------------------------------------------------ MD13S + actuator
 box("md", 560, 1480, 340, 200, "Cytron MD13S", "Z motor driver",
     top=[("PWM", "PWM"), ("GND", "GND (\"ND\")"), ("DIR", "DIR"), ("5V", "5V (\"NC\") ✕")],
     left=[("VB+", "VB+ 12V", 1590), ("VB-", "VB−", 1630)], right=[("MA", "MA", 1590), ("MB", "MB", 1630)],
-    status="GND (\"ND\") → GND · 5V (\"NC\"): not connected, insulate")
+    status="10 kΩ pull-down PWM→GND (to fit) · 5V (\"NC\"): insulate")
 box("act", 960, 1540, 170, 130, "Z actuator", "12 V, 18 in",
     left=[("1", "wire 1", 1590), ("2", "wire 2", 1630)])
 wire("coil", "md.MA", "act.1")
 wire("coil", "md.MB", "act.2")
 wire("dc+", "r12.+md", "md.VB+", via=[("y", 1024), ("x", 470), ("y", 1590)])
-wire("dc-", "r12.-md", "md.VB-", via=[("y", 990), ("x", 482), ("y", 1630)])
+wire("gnd", "r12.-md", "md.VB-", via=[("y", 990), ("x", 482), ("y", 1630)])
 px, py = P["md.PWM"]; gx, gy = P["md.GND"]
 wire("z", "esp.D23", "md.PWM", via=[("x", 1360), ("y", 1445), ("x", px)], label="Z PWM", lpos=0.3)
 wire("z", "esp.D25", "md.DIR", via=[("x", 860), ("y", 1462), ("x", P["md.DIR"][0])], label="Z DIR", lpos=0.2)
-parts.append(f'<polyline points="{px},{py - 18} {gx},{gy - 18} {gx},{gy}" fill="none" stroke="#333" stroke-width="2"/>')
-resistor((px + gx) / 2, py - 18, "10 kΩ")
-dot((px, py - 18))
-x0, y0 = P["md.GND"]
-parts.append(f'<rect x="{x0 + 6}" y="{y0 - 28}" width="44" height="18" rx="9" fill="{C["gnd"]}"/>')
-text(x0 + 28, y0 - 15, "GND", 11, "middle", "bold", "#fff")
-parts.append(f'<line x1="{x0}" y1="{y0 - 18}" x2="{x0 + 6}" y2="{y0 - 18}" stroke="{C["gnd"]}" stroke-width="3"/>')
+# 10 kΩ pull-down from the PWM wire to ground (keeps Z stopped while the ESP32 boots; still to fit)
+YR = 1460
+dot((px, YR))
+parts.append(f'<line x1="{px}" y1="{YR}" x2="{px - 20}" y2="{YR}" stroke="#333" stroke-width="2"/>')
+resistor(px - 40, YR, "10 kΩ")
+parts.append(f'<line x1="{px - 60}" y1="{YR}" x2="{px - 76}" y2="{YR}" stroke="{C["gnd"]}" stroke-width="3"/>')
+parts.append(f'<rect x="{px - 120}" y="{YR - 9}" width="44" height="18" rx="9" fill="{C["gnd"]}"/>')
+text(px - 98, YR + 4, "GND", 11, "middle", "bold", "#fff")
+gnd_up("md.GND", 14)
 
 # ------------------------------------------------------------------ limit switches (grouped)
 def switch(key, x, title):
@@ -346,14 +361,14 @@ box("gb", 40, 1500, 420, 260, "Ground (green GND labels)", "one shared DC ground
     fill="#eaf7ec")
 lines = ["12 V rail −, 5 V rail − (loop tie), buck −", "ESP32 GND (both pins)",
          "X, Y1, Y2 drivers: PUL− and DIR− (2 each)", "X, Y1, Y2 limit switches: C",
-         "Receiver CH1–CH6 COM (1 each)", "MD13S logic GND + 10 kΩ pull-down",
+         "Receiver CH1–CH6 COM (1 each)", "MD13S GND (\"ND\") + the 10 kΩ pull-down",
          "NOT the 48 V V− (drivers stay isolated)", "PE (earth) is separate: AC rail only"]
 for i, s in enumerate(lines):
     bad = i >= 6
     text(56, 1568 + i * 24, ("✕ " if bad else "• ") + s, 13, fill="#a00" if bad else "#111")
 
 legend = [("acL", "AC line / hot (thick)"), ("acN", "AC neutral (thick)"), ("pe", "protective earth (PE)"),
-          ("dc+", "DC + (48 V / 12 V / 5 V)"), ("dc-", "DC − power return"), ("gnd", "signal ground"),
+          ("dc+", "DC + (48 V / 12 V / 5 V)"), ("dc-", "48 V − only (kept separate)"), ("gnd", "ground: every 12 V / 5 V − and GND"),
           ("step", "step (PUL+)"), ("dir", "direction (DIR+)"), ("lim", "limit switch"),
           ("rem", "remote input"), ("z", "Z signal (MD13S)"), ("coil", "motor / actuator wires")]
 LX0, LY0 = 1500, 1560

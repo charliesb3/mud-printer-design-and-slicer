@@ -19,7 +19,7 @@ Proposed have not been checked one by one; the bench checks at the end still app
 | Color | Used for |
 |---|---|
 | Red | DC + (48 V, 12 V, 5 V). Label the 48 V reds "48V". |
-| Black | DC − power return (PSU V− to the thing it powers) |
+| Black | **48 V − only** (PSU V− to driver GND), because it must stay separate from ground. On the 12 V and 5 V side every − is the same ground, so it is drawn green (Charlie, 2026-12-08). |
 | Green | Signal ground: the ground bus, every PUL− / DIR−, switch COMs, remote COM, MD13S logic GND, ESP32 GND. Also protective earth (green/yellow where the existing wiring has it). |
 | Black (thick) | AC line / hot (120 VAC) |
 | White (thick) | AC neutral |
@@ -124,8 +124,8 @@ board (away from the USB) clear of metal if you can.
 | DIR+ | ESP32 TX2 (GPIO17) | purple | Proposed |
 | DIR− | signal ground bus | green | Proposed |
 | ENA+, ENA− | nothing (driver always enabled, as on the Uno) | — | Confirmed (Uno setup) |
-| +V (DC+) | 48 V PSU + | red, "48V" | existing; which PSU: **Unknown** |
-| GND (DC−) | 48 V PSU V− | black | existing |
+| +V (DC+) | 48 V PSU A, its own V+ terminal | red, "48V" | Confirmed (Charlie, 2026-12-08) |
+| GND (DC−) | 48 V PSU A, its own V− terminal | black | Confirmed (Charlie, 2026-12-08) |
 | A+, A−, B+, B− | X motor coils | existing colors | existing, unchanged |
 | DIP switches | leave as they are (steps/mm 25.921 depends on them) | — | setting **Unknown**, do not touch |
 
@@ -141,7 +141,7 @@ board (away from the USB) clear of metal if you can.
 | DIR+ | ESP32 D19 (GPIO19) | purple | Proposed |
 | DIR− | signal ground bus | green | Proposed |
 | ENA+, ENA− | nothing | — | |
-| +V / GND | 48 V PSU + / V− | red "48V" / black | existing; which PSU: **Unknown** |
+| +V / GND | 48 V PSU A (its second V+ / V− pair) | red "48V" / black | Confirmed (Charlie, 2026-12-08) |
 | A+, A−, B+, B− | Y1 motor | existing colors | existing |
 
 ### 4. Y2 stepper driver (DM556T)
@@ -153,7 +153,7 @@ board (away from the USB) clear of metal if you can.
 | DIR+ | ESP32 D22 (GPIO22) | purple | Proposed |
 | DIR− | signal ground bus | green | Proposed |
 | ENA+, ENA− | nothing | — | |
-| +V / GND | 48 V PSU + / V− | red "48V" / black | existing; which PSU: **Unknown** |
+| +V / GND | 48 V PSU B | red "48V" / black | Confirmed (Charlie, 2026-12-08) |
 | A+, A−, B+, B− | Y2 motor | existing colors | existing |
 
 **This is the one real wiring change from the Uno:** on the Uno, Y1 and Y2 shared one PUL
@@ -195,7 +195,7 @@ with a feeler or tape, then re-home.
 | 5V (control header; Charlie's lead may read "NC") | **nothing, do not connect**: insulate or cap the loose end | — | Confirmed (record); it should not beep to VB− |
 | PWM to GND | 10 kΩ resistor (pull-down, keeps Z stopped while the ESP32 boots) | — | Proposed, still a commissioning item |
 | VB+ (power +) | 12 V DIN rail + | red | existing |
-| VB− (power −) | 12 V DIN rail − | black | Confirmed (Charlie, 2026-12-08) |
+| VB− (power −) | 12 V DIN rail − | green | Confirmed (Charlie, 2026-12-08) |
 | MA, MB | Z actuator's two wires | existing | existing (swap them, or add `:low` to the DIR pin in config.yaml, if UP and DOWN are reversed) |
 
 ### 8. Z linear actuator
@@ -210,7 +210,7 @@ inputs (Pi build). Same wiring idea, just moved from Pi pins to ESP32 pins.
 | Terminal | Goes to | Wire | Status |
 |---|---|---|---|
 | +12 V | 12 V DIN rail + | red | existing |
-| GND (power) | 12 V DIN rail − | black | Confirmed (Charlie, 2026-12-08) |
+| GND (power) | 12 V DIN rail − | green | Confirmed (Charlie, 2026-12-08) |
 | CH1 NO | ~1 kΩ → ESP32 D26 (REMOTE STOP / feed hold) | orange | Proposed |
 | CH2 NO | ~1 kΩ → ESP32 D27 (Z UP, hold to move) | orange | Proposed |
 | CH3 NO | ~1 kΩ → ESP32 D32 (Z DOWN, hold to move) | orange | Proposed |
@@ -240,11 +240,11 @@ The buck's old USB lead is no longer used.
 | Terminal | Goes to | Wire | Status |
 |---|---|---|---|
 | IN + | 12 V DIN rail + | red | existing |
-| IN − | 12 V DIN rail − | black | Confirmed (Charlie, 2026-12-08) |
+| IN − | 12 V DIN rail − | green | Confirmed (Charlie, 2026-12-08) |
 | OUT + (5 V) | 5 V DIN rail + | red | Confirmed |
-| OUT − | 5 V DIN rail − | black | Confirmed |
+| OUT − | 5 V DIN rail − | green | Confirmed |
 | 5 V rail + / − | ESP32 VIN / ESP32 GND (next to VIN) | red / green | Confirmed |
-| 5 V rail + / − | USB-C lead → tablet charging | red / black | Confirmed |
+| 5 V rail + / − | USB-C lead → tablet charging | red / green | Confirmed |
 | 5 V rail − (4th) | ground loop tie to the rest of the DC ground | green | Confirmed |
 
 Check the output is 5.0–5.2 V with the meter **before** connecting the ESP32.
@@ -260,19 +260,20 @@ main switch (see 14), so the main switch / STOP does not turn it off.
 | N | main switch **N in** screw (unswitched) | thick white | Confirmed (Charlie, 2026-12-08) |
 | ⏚ (PE) | 120 V DIN rail PE block | green | Confirmed |
 | V+ | 12 V DIN rail + → receiver +12 V, MD13S VB+, buck IN + | red | Confirmed |
-| V− | 12 V DIN rail − → receiver −, MD13S VB−, buck IN − | black | Confirmed |
+| V− | 12 V DIN rail − → receiver −, MD13S VB−, buck IN − | green | Confirmed |
 
 ### 12. 48 V PSUs (two)
 
-**Confirmed:** two 48 V PSUs feed the three drivers. **Unknown:** which PSU feeds which
-driver. The map shows PSU A → X and PSU B → Y1 + Y2 only as a placeholder: trace yours and
-correct the map.
+**Confirmed (Charlie, 2026-12-08):** PSU A feeds X and Y1, PSU B feeds Y2, so the two Y motors
+draw from different supplies when they square together. Each driver has its own V+ / V− pair
+straight from the PSU terminals (no splices).
 
 | Terminal | Goes to | Wire | Status |
 |---|---|---|---|
 | L, N, ⏚ | 120 V DIN rail L, N, PE blocks (after the main switch) | thick black, thick white, green | Confirmed (Charlie, 2026-12-08) |
-| V+ | driver(s) +V | red "48V" | existing |
-| V− | driver(s) GND | black | existing |
+| PSU A V+ / V− (pair 1) | X driver +V / GND | red "48V" / black | Confirmed |
+| PSU A V+ / V− (pair 2) | Y1 driver +V / GND | red "48V" / black | Confirmed |
+| PSU B V+ / V− | Y2 driver +V / GND | red "48V" / black | Confirmed |
 
 ### 13. Enclosure fan
 
@@ -287,8 +288,10 @@ As built (Charlie, 2026-12-08), replacing the older description:
   main switch inputs.
 - **Main power switch:** one unit with ON and OFF buttons; OFF has a large plastic lever
   (mushroom-style) that pushes it. Charlie believes it switches **both L and N** (**Assumed**).
-  Its outputs go to the L and N blocks of the 120 V DIN rail.
-- **120 V DIN rail:** L, N and PE blocks with separators. L and N each feed 48 V PSU A and 48 V
+  Its outputs go to the L and N strips of the 120 V DIN rail, with a **fuse** on the way
+  (Charlie, 2026-12-08; drawn in L, which conductor is **Assumed**; rating **Unknown**).
+- **120 V DIN rail:** three strips of terminal blocks (L, N, PE) with separators; every line
+  wire leaves the L strip, every neutral the N strip, every earth the PE strip. L and N each feed 48 V PSU A and 48 V
   PSU B. PE has five connections: the plug, the 12 V PSU, 48 V PSU A, 48 V PSU B and the metal
   box frame.
 - **12 V branch:** from the main switch **input** screws, L goes through a separate 12 V switch,
