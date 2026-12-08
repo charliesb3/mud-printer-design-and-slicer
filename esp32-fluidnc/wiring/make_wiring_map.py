@@ -271,9 +271,9 @@ gnd_tag("esp.GND2", 70)
 
 # ------------------------------------------------------------------ MD13S + actuator (below the ESP32)
 box("md", 760, 1480, 330, 220, "Cytron MD13S", "Z motor driver, existing",
-    top=[("PWM", "PWM"), ("GND", "GND"), ("DIR", "DIR"), ("5V", "5V ✕")],
+    top=[("PWM", "PWM"), ("GND", "GND (\"ND\")"), ("DIR", "DIR"), ("5V", "5V (\"NC\") ✕")],
     left=[("VB+", "VB+ 12V"), ("VB-", "VB−")], right=[("MA", "MA"), ("MB", "MB")], first=1600, pitch=40,
-    status="5V pin: do not connect")
+    status="GND (\"ND\") → ground bus · 5V (\"NC\"): not connected, insulate")
 box("act", 1150, 1560, 170, 130, "Z actuator", "12 V, 18 in",
     left=[("1", "wire 1"), ("2", "wire 2")], first=1620, pitch=40)
 wire("coil", "md.MA", "act.1")

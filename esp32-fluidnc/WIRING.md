@@ -179,8 +179,8 @@ with a feeler or tape, then re-home.
 |---|---|---|---|
 | PWM | ESP32 D23 (GPIO23) | brown | Proposed |
 | DIR | ESP32 D25 (GPIO25) | brown | Proposed |
-| GND (logic) | signal ground bus | green | Proposed |
-| 5V (control header) | **nothing, do not connect** | — | Confirmed (record) |
+| GND (logic; Charlie's lead may read "ND") | **signal ground bus** (it went to Pi ground, pin 9, before) | green | Proposed; check with a meter: power off, continuity mode, this wire beeps to VB− |
+| 5V (control header; Charlie's lead may read "NC") | **nothing, do not connect**: insulate or cap the loose end | — | Confirmed (record); it should not beep to VB− |
 | PWM to GND | 10 kΩ resistor (pull-down, keeps Z stopped while the ESP32 boots) | — | Proposed, still a commissioning item |
 | VB+ (power +) | 12 V PSU + (through its branch fuse) | red | existing |
 | VB− (power −) | 12 V PSU V− | black | existing |
