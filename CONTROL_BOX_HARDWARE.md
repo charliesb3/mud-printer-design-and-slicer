@@ -20,6 +20,13 @@ per-device connection lists for that build are in `esp32-fluidnc/WIRING.md`, wit
 map `esp32-fluidnc/wiring-map.svg`. Everything below still describes the Pi + Uno build and
 remains the source for the parts that do not change (AC side, PSUs, drivers, Z, remote).
 
+**Superseded 2026-12-08 (Charlie, as built):** the AC side and power distribution are now
+described in `esp32-fluidnc/WIRING.md` §10–14 (120 V / 12 V / 5 V DIN rails). Any statement
+below that the E-stop cuts every PSU no longer holds: the 12 V branch is tapped from the main
+switch's input side through its own switch and fuse, so STOP turns off only the 48 V side. This
+is Charlie's deliberate choice: STOP is for serious mechanical failure, and the electronics must
+be able to run with the 48 V off. Do not "fix" it without asking him.
+
 System-level context: `PROJECT_OVERVIEW.md`. Software state:
 `pi-interface/PROJECT_MEMORY.md`, `arduino-grbl/PROJECT_MEMORY.md`.
 
