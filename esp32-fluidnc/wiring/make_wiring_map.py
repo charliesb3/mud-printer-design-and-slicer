@@ -284,13 +284,10 @@ def strip(x, y0, y1, w, col, label):
 
 # 12 V rail: a + strip and a − strip (12 V − drawn black: the parts treat it as supply minus)
 box("r12", 40, 770, 220, 200, "12 V DIN rail", "",
-    top=[("+in", "")], left=[("+rx", "+ → rx", 830), ("+md", "+ → Z", 855)],
-    right=[("+bk", "+ → buck", 830), ("-in", "− from PSU", 910), ("-bk", "− → buck", 940)],
-    bottom=[("-rx", ""), ("-md", "")], fill="#fff2f2")
-strip(92, 800, 875, 64, C["dc+"], "+ strip")
-strip(92, 885, 962, 64, "#333", "− strip")
-text(P["r12.-rx"][0], 985, "− → rx", 11, "middle")
-text(P["r12.-md"][0] + 22, 985, "− → Z", 11, "middle")
+    top=[("+in", "")], left=[("+rx", "+ → rx", 830), ("+md", "+ → Z", 855), ("-rx", "− → rx", 915), ("-md", "− → Z", 945)],
+    right=[("+bk", "+ → buck", 830), ("-in", "− from PSU", 910), ("-bk", "− → buck", 940)], fill="#fff2f2")
+strip(112, 800, 875, 64, C["dc+"], "+ strip")
+strip(112, 885, 962, 64, "#333", "− strip")
 wire("dc+", "p12.V+", "r12.+in", via=[("y", 730), ("x", P["r12.+in"][0])])
 wire("dc-", "p12.V-", "r12.-in", via=[("y", 745), ("x", 280)])
 box("bk", 320, 770, 160, 190, "DC-DC buck", "12–24 V in → 5 V",
@@ -325,8 +322,8 @@ box("rx", 40, 1060, 330, 400, "Kaleinavi RF receiver", "6-ch, 12 V, dry contacts
     left=[("g", "− (power)", 1120), ("12", "+12V", 1150)], right=rx_right, status="NC contacts unused")
 for i in range(1, 7):
     gnd_tag(f"rx.CH{i}c", 14)
-wire("dc+", "r12.+rx", "rx.12", via=[("x", 20)])
-wire("dc-", "r12.-rx", "rx.g", via=[("y", 1012), ("x", 28)])
+wire("dc+", "r12.+rx", "rx.12", via=[("x", 6)])
+wire("dc-", "r12.-rx", "rx.g", via=[("x", 22)])
 for ch, pin, xl in (("CH1", "D26", 700), ("CH2", "D27", 720), ("CH3", "D32", 740), ("CH4", "D33", 760)):
     resistor(440, P[f"rx.{ch}"][1], "~1 kΩ each" if ch == "CH1" else "")
     wire("rem", f"rx.{ch}", f"esp.{pin}", via=[("x", xl)])
@@ -338,17 +335,17 @@ for ch, pin, xl, yl, xr in (("CH5", "D5", 790, 1395, 1340), ("CH6", "D15", 800, 
 box("md", 560, 1480, 340, 200, "Cytron MD13S", "Z motor driver",
     top=[("PWM", "PWM"), ("GND", "GND (\"ND\")"), ("DIR", "DIR"), ("5V", "5V (\"NC\") ✕")],
     left=[("VB+", "VB+ 12V", 1590), ("VB-", "VB−", 1630)], right=[("MA", "MA", 1590), ("MB", "MB", 1630)],
-    status="10 kΩ pull-down PWM→GND (to fit) · 5V (\"NC\"): insulate")
+    status="10 kΩ pull-down PWM→GND (fitted) · 5V (\"NC\"): insulate")
 box("act", 960, 1540, 170, 130, "Z actuator", "12 V, 18 in",
     left=[("1", "wire 1", 1590), ("2", "wire 2", 1630)])
 wire("coil", "md.MA", "act.1")
 wire("coil", "md.MB", "act.2")
-wire("dc+", "r12.+md", "md.VB+", via=[("x", 12), ("y", 1036), ("x", 470), ("y", 1590)])
-wire("dc-", "r12.-md", "md.VB-", via=[("y", 1000), ("x", 482), ("y", 1630)])
+wire("dc+", "r12.+md", "md.VB+", via=[("x", 14), ("y", 1036), ("x", 470), ("y", 1590)])
+wire("dc-", "r12.-md", "md.VB-", via=[("x", 30), ("y", 1000), ("x", 482), ("y", 1630)])
 px, py = P["md.PWM"]; gx, gy = P["md.GND"]
 wire("z", "esp.D23", "md.PWM", via=[("x", 1360), ("y", 1445), ("x", px)], label="Z PWM", lpos=0.3)
 wire("z", "esp.D25", "md.DIR", via=[("x", 860), ("y", 1462), ("x", P["md.DIR"][0])], label="Z DIR", lpos=0.2)
-# 10 kΩ pull-down from the PWM wire to ground (keeps Z stopped while the ESP32 boots; still to fit)
+# 10 kΩ pull-down from the PWM wire to ground (keeps Z stopped when the ESP32 is not driving it; fitted 2026-12-08)
 YR = 1460
 dot((px, YR))
 parts.append(f'<line x1="{px}" y1="{YR}" x2="{px - 20}" y2="{YR}" stroke="#333" stroke-width="2"/>')

@@ -194,7 +194,7 @@ with a feeler or tape, then re-home.
 | DIR | ESP32 D25 (GPIO25) | brown | Proposed |
 | GND (logic; Charlie's lead may read "ND") | **signal ground bus** (it went to Pi ground, pin 9, before) | green | Proposed; check with a meter: power off, continuity mode, this wire beeps to VB− |
 | 5V (control header; Charlie's lead may read "NC") | **nothing, do not connect**: insulate or cap the loose end | — | Confirmed (record); it should not beep to VB− |
-| PWM to GND | 10 kΩ resistor (pull-down, keeps Z stopped while the ESP32 boots) | — | Proposed, still a commissioning item |
+| PWM to GND | 10 kΩ resistor (pull-down: keeps Z stopped whenever the ESP32 is not driving PWM) | — | **Fitted** (Charlie, 2026-12-08); check: ESP32 unpowered, 12 V on, PWM < 0.5 V |
 | VB+ (power +) | 12 V DIN rail + | red | existing |
 | VB− (power −) | 12 V DIN rail − | black | Confirmed (Charlie, 2026-12-08) |
 | MA, MB | Z actuator's two wires | existing | existing (swap them, or add `:low` to the DIR pin in config.yaml, if UP and DOWN are reversed) |
