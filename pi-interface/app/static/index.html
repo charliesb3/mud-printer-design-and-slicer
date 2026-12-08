@@ -446,8 +446,9 @@
           <p class="est-note">This controller's own profile of the physical printer — authoritative for every job's
             preflight. Changes persist across restarts. Jobs only REPORT the machine they were prepared for; they
             never overwrite these values. The envelope is X × Y from the print origin. Empty = not set (not checked).
-            <br><strong>Not a physical travel limit:</strong> these dimensions do not change GRBL $130 / $131 and
-            do not enable soft limits. They are the display envelope and preflight bound only.</p>
+            <br><strong>Not a physical travel limit here:</strong> these dimensions do not change GRBL $130 / $131 and
+            do not enable soft limits. With the ESP32, set the real travel and limits in the ESP32 panel
+            ("Machine size and limits"), which also updates X and Y here.</p>
           <div class="printer-grid">
             <label for="pp-name">Printer name</label><input id="pp-name" type="text" maxlength="80" />
             <label for="pp-x">Printable X / width (in)</label><input id="pp-x" type="number" min="1" step="1" inputmode="decimal" />
@@ -506,6 +507,26 @@
         <button class="ctrl-btn btn-setup" id="esp32-find">Find ESP32</button>
         <input type="text" id="esp32-host-input" placeholder="or type an address, e.g. 192.168.1.60" />
         <button class="ctrl-btn btn-setup" id="esp32-host-save">Use address</button>
+      </div>
+      <div class="diag-title">Machine size and limits (saved on the ESP32)</div>
+      <p class="est-note">Travel is measured from the home corner. To measure: Home &amp; square, jog slowly to the far
+        end of the frame, then press "Use current" for that axis. Limit switches stop the machine when a switch
+        opens. The size limit refuses any move past the travel below (it needs the machine homed). Saving also sets
+        the printer size used to check jobs.</p>
+      <div class="printer-grid">
+        <label for="lim-x">X travel (in)</label>
+        <span style="display:flex;gap:8px;align-items:center"><input id="lim-x" type="number" min="1" step="0.1" inputmode="decimal" />
+          <button class="ctrl-btn btn-setup" id="lim-x-here" type="button">Use current X</button></span>
+        <label for="lim-y">Y travel (in)</label>
+        <span style="display:flex;gap:8px;align-items:center"><input id="lim-y" type="number" min="1" step="0.1" inputmode="decimal" />
+          <button class="ctrl-btn btn-setup" id="lim-y-here" type="button">Use current Y</button></span>
+        <label for="lim-hard">Limit switches (hard limits)</label><input id="lim-hard" type="checkbox" checked />
+        <label for="lim-soft">Size limit (soft limits)</label><input id="lim-soft" type="checkbox" />
+        <label>ESP32 is using</label><span id="lim-live">—</span>
+      </div>
+      <div class="controls-row compact">
+        <button class="ctrl-btn btn-setup" id="lim-save">Save size and limits</button>
+        <button class="ctrl-btn btn-setup" id="lim-read" type="button">Read from ESP32</button>
       </div>
       <div class="diag-title">Update over Wi-Fi (needs internet; machine must be idle, no job running)</div>
       <div class="controls-row compact">

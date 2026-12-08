@@ -58,6 +58,42 @@
     return r.message;
   }, "Move the ESP32 onto this Wi-Fi network? It restarts.");
 
+  // ---- machine size and limits
+  function showLimits(r) {
+    const l = r.live || {};
+    if (r.error) { $("lim-live").textContent = r.error; return; }
+    $("lim-live").textContent = (l.x_in == null) ? "—" :
+      `X ${l.x_in} in, Y ${l.y_in} in; switches ${l.hard ? "on" : "OFF"}; size limit ${l.soft ? "on" : "off"}`;
+    const src = r.saved || l;
+    if (src.x_in != null && !$("lim-x").value) $("lim-x").value = src.x_in;
+    if (src.y_in != null && !$("lim-y").value) $("lim-y").value = src.y_in;
+    if (src.hard != null) $("lim-hard").checked = !!src.hard;
+    if (src.soft != null) $("lim-soft").checked = !!src.soft;
+  }
+  async function readLimits() {
+    try { showLimits(await call("/api/esp32/limits")); } catch (e) { $("lim-live").textContent = e.message; }
+  }
+  function useCurrent(axis) {
+    const st = (typeof lastState !== "undefined" && lastState) ? lastState : {};
+    const v = st[axis + "_in"];
+    if (typeof v !== "number") { msg("The machine position is not known yet.", true); return; }
+    $("lim-" + axis).value = Math.abs(v).toFixed(2);
+    msg(`${axis.toUpperCase()} travel set to ${Math.abs(v).toFixed(2)} in from the current position. ` +
+        "This is only right if the machine was homed first. Press Save to keep it.");
+  }
+  $("lim-x-here").addEventListener("click", () => useCurrent("x"));
+  $("lim-y-here").addEventListener("click", () => useCurrent("y"));
+  wire("lim-read", async () => { await readLimits(); return ""; });
+  wire("lim-save", async () => {
+    if (!$("lim-hard").checked &&
+        !window.confirm("Turn the limit switches OFF? The machine will not stop at the ends of the frame.")) return "";
+    const r = await call("/api/esp32/limits", { x_in: $("lim-x").value, y_in: $("lim-y").value,
+      hard: $("lim-hard").checked, soft: $("lim-soft").checked });
+    await readLimits();
+    return r.message;
+  });
+
   refresh();
+  setTimeout(readLimits, 1500);
   setInterval(refresh, 3000);
 })();

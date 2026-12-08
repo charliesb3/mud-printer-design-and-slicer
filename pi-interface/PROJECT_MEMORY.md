@@ -795,7 +795,11 @@ X on GPIO13, Y1 on GPIO14, Y2 on GPIO4. Homing order: X first, then Y, with each
 motor stopping on its own switch, which squares the gantry. The homed corner is the
 print origin (work XY = machine XY). With HOME_EACH_LIFT (default on for the ESP32
 link) a building job homes before its first lift and again after every frame
-reposition; the tablet also has a "Home & square" hold button. Soft limits stay off
+reposition; the tablet also has a "Home & square" hold button. X/Y travel, the
+limit switches (hard limits) and the size limit (soft limits) are set on the tablet in the
+ESP32 panel, "Machine size and limits" (Charlie's request): it sends $/axes/... runtime
+settings, saves them on the ESP32 with $CD=config.yaml, keeps a copy in esp32.json (so an
+"Update ESP32 settings" from GitHub keeps them), and sets the printer profile's X/Y extents. Soft limits stay off
 until the real X/Y travel is measured (max_travel_mm 3048 is Assumed). The ESP32 that
 was flashed on Dec 6 is lost; a second board is being flashed by Charlie from Terminal
 (esptool in ~/esptool-venv) because the Remote Control sandbox cannot open the USB port.

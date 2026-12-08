@@ -50,3 +50,62 @@ def test_wifi_join_sends_settings_not_stored(client, monkeypatch):
     assert sent[:4] == ["$Sta/SSID=Shop", "$Sta/Password=pw123", "$Sta/IPMode=DHCP", "$WiFi/Mode=STA>AP"]
     assert sent[-1] == "$Bye"
     assert "pw123" not in json.dumps(client.get("/api/esp32").json())
+
+
+# ------------------------------------------------------------------ size and limits
+def test_limit_commands_and_patch():
+    from pathlib import Path
+    import yaml
+    from app.esp32 import _limit_commands, patch_config
+    lim = {"x_in": 100, "y_in": 120.5, "soft": True, "hard": False}
+    cmds = _limit_commands(lim)
+    assert "$/axes/x/max_travel_mm=2540.000" in cmds
+    assert "$/axes/y/max_travel_mm=3060.700" in cmds
+    assert "$/axes/y/soft_limits=true" in cmds
+    assert "$/axes/y/motor1/hard_limits=false" in cmds
+    text = (Path(__file__).resolve().parents[2] / "esp32-fluidnc" / "config.yaml").read_text()
+    d = yaml.safe_load(patch_config(text, lim))
+    assert d["axes"]["x"]["max_travel_mm"] == 2540.0
+    assert d["axes"]["y"]["max_travel_mm"] == 3060.7
+    assert d["axes"]["x"]["soft_limits"] is True
+    assert d["axes"]["x"]["motor0"]["hard_limits"] is False
+    assert d["axes"]["y"]["motor1"]["hard_limits"] is False
+    assert d["mud_z"]["timeout_ms"] == 400          # nothing else changed
+
+
+def test_set_and_read_limits(client, monkeypatch):
+    fake = {}
+
+    def cmd(c, host=None, timeout=5.0):
+        if "=" in c and c.startswith("$/"):
+            k, v = c[1:].split("=", 1)
+            fake[k] = v
+            return "ok"
+        if c.startswith("$/"):
+            return f"{c}={fake.get(c[1:], '0')}\nok"
+        sent_other.append(c)
+        return "ok"
+    sent_other = []
+    monkeypatch.setattr(esp32, "_command", cmd)
+    r = client.post("/api/esp32/limits", json={"x_in": "96", "y_in": 120, "soft": True, "hard": True})
+    assert r.status_code == 200, r.text
+    assert sent_other == ["$CD=config.yaml"]
+    assert fake["/axes/x/max_travel_mm"] == "2438.400"
+    saved = json.loads(open("esp32.json").read())["limits"]
+    assert saved == {"x_in": 96.0, "y_in": 120.0, "soft": True, "hard": True}
+    live = client.get("/api/esp32/limits").json()["live"]
+    assert live == {"x_in": 96.0, "y_in": 120.0, "soft": True, "hard": True}
+    prof = json.loads(open("machine_profile.json").read())   # the job pre-check uses the same size
+    assert prof["x_extent"] == 96.0 and prof["y_extent"] == 120.0
+
+    # a settings update from GitHub keeps the tablet's choices
+    ups = []
+    monkeypatch.setattr(esp32, "_download", lambda name: b"axes:\n  x:\n    max_travel_mm: 3048\n    soft_limits: false\n")
+    monkeypatch.setattr(esp32, "_upload", lambda path, fn, data, timeout=120.0: ups.append(data) or "{}")
+    assert client.post("/api/esp32/update", json={"what": "settings"}).status_code == 200
+    assert b"max_travel_mm: 2438.400" in ups[0] and b"soft_limits: true" in ups[0]
+
+
+def test_limits_validation(client):
+    r = client.post("/api/esp32/limits", json={"x_in": "", "y_in": 100})
+    assert r.status_code == 400

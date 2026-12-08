@@ -18,6 +18,7 @@ import asyncio
 import ipaddress
 import json
 import logging
+import re
 import socket
 import urllib.parse
 import urllib.request
@@ -54,9 +55,90 @@ def init(communicator, state, job_active) -> None:
         pass
 
 
+def _read_saved() -> dict:
+    try:
+        d = json.loads(HOST_FILE.read_text())
+        return d if isinstance(d, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def _write_saved(**changes) -> None:
+    d = _read_saved()
+    d.update(changes, version=1)
+    HOST_FILE.write_text(json.dumps(d))
+
+
 def _save_host(host: str) -> None:
     config.FLUIDNC_HOST = host
-    HOST_FILE.write_text(json.dumps({"version": 1, "host": host}))
+    _write_saved(host=host)
+
+
+# --------------------------------------------------------------------- travel + limits
+MM_PER_IN = 25.4
+# FluidNC runtime settings ($/path=value): change the running machine at once;
+# $CD=config.yaml then writes the whole running config back to the ESP32's
+# flash so it survives a restart.
+_TRAVEL = {"x": "/axes/x/max_travel_mm", "y": "/axes/y/max_travel_mm"}
+_SOFT = {"x": "/axes/x/soft_limits", "y": "/axes/y/soft_limits"}
+_HARD = ["/axes/x/motor0/hard_limits", "/axes/y/motor0/hard_limits", "/axes/y/motor1/hard_limits"]
+
+
+def _limits_from_body(body: dict) -> dict:
+    out = {}
+    for axis in ("x", "y"):
+        try:
+            v = float(body.get(f"{axis}_in"))
+        except (TypeError, ValueError):
+            raise HTTPException(400, f"Enter the {axis.upper()} travel in inches.")
+        if not (1.0 <= v <= 1000.0):
+            raise HTTPException(400, f"{axis.upper()} travel must be between 1 and 1000 inches.")
+        out[f"{axis}_in"] = round(v, 3)
+    out["soft"] = bool(body.get("soft"))
+    out["hard"] = bool(body.get("hard", True))
+    return out
+
+
+def _limit_commands(lim: dict) -> list[str]:
+    b = lambda v: "true" if v else "false"   # noqa: E731
+    cmds = [f"${_TRAVEL[a]}={lim[a + '_in'] * MM_PER_IN:.3f}" for a in ("x", "y")]
+    cmds += [f"${_SOFT[a]}={b(lim['soft'])}" for a in ("x", "y")]
+    cmds += [f"${p}={b(lim['hard'])}" for p in _HARD]
+    return cmds
+
+
+def patch_config(text: str, lim: dict) -> str:
+    """config.yaml with the tablet's travel and limit choices written in (so an
+    "Update ESP32 settings" from GitHub keeps them)."""
+    b = "true" if lim["soft"] else "false"
+    h = "true" if lim["hard"] else "false"
+    axis = None
+    out = []
+    for line in text.splitlines(keepends=True):
+        m = re.match(r"^  ([a-z]):\s*(#.*)?$", line)
+        if m:
+            axis = m.group(1)
+        elif re.match(r"^\S", line):
+            axis = None
+        if axis in ("x", "y"):
+            nl = "\n" if line.endswith("\n") else ""
+            m = re.match(r"^(\s+)max_travel_mm:", line)
+            if m:
+                line = f"{m.group(1)}max_travel_mm: {lim[axis + '_in'] * MM_PER_IN:.3f}   # set from the tablet{nl}"
+            m = re.match(r"^(\s+)soft_limits:", line)
+            if m:
+                line = f"{m.group(1)}soft_limits: {b}   # set from the tablet{nl}"
+            m = re.match(r"^(\s+)hard_limits:", line)
+            if m:
+                line = f"{m.group(1)}hard_limits: {h}   # set from the tablet{nl}"
+        out.append(line)
+    return "".join(out)
+
+
+def _read_setting(path: str) -> Optional[str]:
+    reply = _command("$" + path)
+    m = re.search(re.escape(path) + r"\s*[=:]\s*([^\s]+)", reply)
+    return m.group(1) if m else None
 
 
 async def _drop_link() -> None:
@@ -253,6 +335,9 @@ async def esp32_update(request: Request):
             raise HTTPException(502, f"Could not download the update (is this device on the internet?): {exc}")
         try:
             if what == "settings":
+                lim = _read_saved().get("limits")
+                if lim:                         # keep the travel and limits set on the tablet
+                    data = patch_config(data.decode("utf-8"), lim).encode("utf-8")
                 await asyncio.to_thread(_upload, "/files", "/config.yaml", data)
                 try:
                     await asyncio.to_thread(_command, "$Bye", None, 2.0)
@@ -271,6 +356,70 @@ async def esp32_update(request: Request):
         return _last
     except HTTPException as exc:
         _last = {"action": what, "ok": False, "message": exc.detail}
+        raise
+    finally:
+        _busy = None
+
+
+@router.get("/api/esp32/limits")
+async def esp32_get_limits():
+    """What the ESP32 is using now (read back from it), plus what the tablet saved."""
+    saved = _read_saved().get("limits")
+    live: dict = {}
+    try:
+        for a in ("x", "y"):
+            v = await asyncio.to_thread(_read_setting, _TRAVEL[a])
+            live[f"{a}_in"] = round(float(v) / MM_PER_IN, 3) if v is not None else None
+        soft = await asyncio.to_thread(_read_setting, _SOFT["x"])
+        hard = await asyncio.to_thread(_read_setting, _HARD[0])
+        live["soft"] = None if soft is None else soft.lower() == "true"
+        live["hard"] = None if hard is None else hard.lower() == "true"
+        error = None
+    except Exception as exc:
+        live, error = {}, f"Could not read the ESP32 at {config.FLUIDNC_HOST}: {exc}"
+    return {"live": live, "saved": saved, "error": error}
+
+
+@router.post("/api/esp32/limits")
+async def esp32_set_limits(request: Request):
+    """Set X/Y travel and hard/soft limits on the ESP32, save them in its flash,
+    and use the same size for the job pre-check (the printer profile)."""
+    global _busy, _last
+    lim = _limits_from_body(await request.json())
+    _refuse_if_busy("change the machine size or limits")
+    _busy = "setting the machine size and limits"
+    try:
+        try:
+            for cmd in _limit_commands(lim):
+                reply = await asyncio.to_thread(_command, cmd)
+                if "error" in reply.lower():
+                    raise HTTPException(502, f"The ESP32 refused {cmd}: {reply.strip()}")
+            await asyncio.to_thread(_command, "$CD=config.yaml", None, 10.0)
+        except HTTPException:
+            raise
+        except Exception as exc:
+            raise HTTPException(502, f"Could not reach the ESP32 at {config.FLUIDNC_HOST}: {exc}")
+        _write_saved(limits=lim)
+        note = ""
+        try:                                    # same size for the job pre-check
+            from .api import http as http_module
+            from . import machine_profile as mp
+            st = http_module._state
+            if st is not None:
+                prof = dict(st.machine_profile or mp.default_profile())
+                prof.update(x_extent=lim["x_in"], y_extent=lim["y_in"])
+                refusal = http_module._set_machine_profile(prof)
+                if refusal:
+                    note = f" The printer profile was not updated: {refusal}"
+        except Exception as exc:                # pragma: no cover - best effort
+            note = f" The printer profile was not updated: {exc}"
+        _last = {"action": "limits", "ok": True, "limits": lim,
+                 "message": (f"Saved on the ESP32: X {lim['x_in']:g} in, Y {lim['y_in']:g} in; "
+                             f"limit switches {'on' if lim['hard'] else 'OFF'}; "
+                             f"size limit {'on' if lim['soft'] else 'off'}.") + note}
+        return _last
+    except HTTPException as exc:
+        _last = {"action": "limits", "ok": False, "message": exc.detail}
         raise
     finally:
         _busy = None
