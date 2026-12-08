@@ -199,7 +199,7 @@ parts.append(f'<line x1="{x0 + 10}" y1="{y0}" x2="{x0 + 10}" y2="{y0 + 100}" str
 text(x0 + 6, y0 + 104, "metal box frame ←", 12, "end", "bold", "#1e7e34")
 
 # 12 V branch: tapped from the main switch INPUT screws
-box("s12", 330, 470, 170, 80, "Electronics switch", "120 V L, to 12 V PSU",
+box("s12", 330, 470, 170, 80, "Switch", "120 V L, to 12 V PSU",
     left=[("in", "in", 520)], right=[("out", "out", 520)])
 box("f12", 530, 470, 110, 80, "Fuse", "5 A slow-blow", left=[("in", "", 520)], right=[("out", "", 520)],
     fill="#fff6e8")
