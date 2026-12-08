@@ -161,8 +161,7 @@ section(1330, 1100, 1170, 230, "Limit switches (all three, NC)")
 
 # ------------------------------------------------------------------ AC side
 box("ac", 40, 120, 200, 140, "AC inlet (plug)", "120 VAC",
-    right=[("L", "L (line)", 170), ("N", "N (neutral)", 200)], top=[("PE", "")], first=170)
-text(140, 245, "PE (earth) ↑", 12, "middle")
+    right=[("L", "L (line)", 170), ("N", "N (neutral)", 200), ("PE", "PE (earth)", 230)], first=170)
 box("sw", 330, 110, 230, 160, "Main power switch", "ON / OFF · mushroom lever on OFF",
     left=[("Lin", "L in", 170), ("Nin", "N in", 200)], right=[("Lout", "L out", 170), ("Nout", "N out", 200)],
     status="switches L and N (Assumed)")
@@ -186,7 +185,7 @@ for k, (y0, y1, col, lab) in STRIPS.items():
     parts.append(f'<rect x="{RX0 + 60}" y="{y0 + 4}" width="{RW - 130}" height="{y1 - y0 - 8}" rx="4" '
                  f'fill="{col}" stroke="#555" stroke-width="1.5" opacity="0.18"/>')
     text(RX0 + 60 + (RW - 130) / 2, (y0 + y1) / 2 + 4, lab.split(" (")[0], 12, "middle", "bold", "#333")
-wire("pe", "ac.PE", "acr.PE", via=[("y", 100), ("x", 680), ("y", 360)])
+wire("pe", "ac.PE", "acr.PE", via=[("x", 262), ("y", 290), ("x", 680), ("y", 360)])
 # main fuse in L between the switch and the rail
 wire("acL", "sw.Lout", "acr.L")
 parts.append('<rect x="610" y="162" width="44" height="16" fill="#fff6e8" stroke="#333" stroke-width="2"/>')
