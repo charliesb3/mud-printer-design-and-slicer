@@ -789,6 +789,17 @@ pass/block decision used by the Mac → Pi one-click launcher
 
 ## ESP32 / FluidNC control box (branch controller/esp32-fluidnc, PROPOSED, 2026-12-04)
 
+**Homing (2026-12-07, Charlie's decision; Proposed, not yet run on hardware).**
+Limit switches are normally-closed at the X-/Y- origin corner (Confirmed by Charlie):
+X on GPIO13, Y1 on GPIO14, Y2 on GPIO4. Homing order: X first, then Y, with each Y
+motor stopping on its own switch, which squares the gantry. The homed corner is the
+print origin (work XY = machine XY). With HOME_EACH_LIFT (default on for the ESP32
+link) a building job homes before its first lift and again after every frame
+reposition; the tablet also has a "Home & square" hold button. Soft limits stay off
+until the real X/Y travel is measured (max_travel_mm 3048 is Assumed). The ESP32 that
+was flashed on Dec 6 is lost; a second board is being flashed by Charlie from Terminal
+(esptool in ~/esptool-venv) because the Remote Control sandbox cannot open the USB port.
+
 Operator decision 2026-12-04: replace the Pi + Uno with ONE ESP32 DevKit V1
 running FluidNC (X, Y1, Y2 with own limit switches for auto-squaring, X limit,
 REMOTE STOP = feed hold, Z via the MudZ module) and run this controller on the

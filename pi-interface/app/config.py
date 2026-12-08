@@ -18,6 +18,15 @@ CONTROLLER_LINK: str = os.getenv("CONTROLLER_LINK", "serial").strip().lower()
 FLUIDNC_HOST: str = os.getenv("FLUIDNC_HOST", "mudprinter.local")
 FLUIDNC_PORT: int = int(os.getenv("FLUIDNC_PORT", "23"))
 
+# Homing (ESP32 / FluidNC with limit switches). When on, a building job homes
+# ($H: X to its switch, then each Y motor to its own switch, which squares the
+# gantry) before its first lift and again before every following lift, and the
+# homed corner becomes the print origin (work X0 Y0 = machine 0,0). The Uno has
+# no limit switches, so this defaults on only for the ESP32 link.
+HOME_EACH_LIFT: bool = os.getenv(
+    "HOME_EACH_LIFT", "1" if CONTROLLER_LINK == "tcp" else "0").strip().lower() in ("1", "true", "yes", "on")
+HOME_COMMAND: str = "$H"
+
 # Jog configuration
 #
 # JOG_SPEED_MM_MIN is the DEFAULT jog speed at startup. The operator can

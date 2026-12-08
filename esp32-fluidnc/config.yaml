@@ -21,7 +21,7 @@ arc_tolerance_mm: 0.002      # (from GRBL $12)
 planner_blocks: 32
 
 start:
-  must_home: false           # homing is available but not forced; jobs set their own origin
+  must_home: false           # the controller homes before every lift (HOME_EACH_LIFT); jogging stays possible without homing
   check_limits: true
 
 stepping:
@@ -40,9 +40,9 @@ axes:
     max_rate_mm_per_min: 3048          # (from GRBL $110) = 120 in/min
     acceleration_mm_per_sec2: 50       # (from GRBL $120)
     max_travel_mm: 3048                # ASSUMED 120 in (Designer default); measure the frame
-    soft_limits: false
+    soft_limits: false                 # turn on once max_travel_mm is measured (needs homing)
     homing:
-      cycle: 2                         # Y squares first, then X
+      cycle: 1                         # X homes first (Charlie, 2026-12-07), then Y squares
       allow_single_axis: true
       positive_direction: false        # origin is the X-/Y- corner (jobs run +X/+Y from it)
       mpos_mm: 0
@@ -67,7 +67,7 @@ axes:
     max_travel_mm: 3048                # ASSUMED 120 in; measure the frame
     soft_limits: false
     homing:
-      cycle: 1
+      cycle: 2                         # after X; each Y motor stops on its own switch = squared
       allow_single_axis: true
       positive_direction: false
       mpos_mm: 0

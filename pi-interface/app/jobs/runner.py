@@ -69,7 +69,8 @@ class JobRunner:
     def __init__(self, communicator: GRBLCommunicator, job: CurrentJob,
                  origin_feed_in_min: float | None = None,
                  on_layer_boundary=None,
-                 start_lift_index: int = 0) -> None:
+                 start_lift_index: int = 0,
+                 home=None) -> None:
         """
         * `on_layer_boundary(prev_layer_idx, next_layer_idx, next_layer_z_in,
                              prev_layer_z_in)`
@@ -92,6 +93,10 @@ class JobRunner:
         self._origin_feed = origin_feed_in_min
         self._on_layer_boundary = on_layer_boundary
         self._start_lift_index = start_lift_index
+        # `home()` (async, returns None or a refusal/error string): homes the
+        # machine and makes the homed corner the print origin. When given, it
+        # runs before the first lift and again after every frame reposition.
+        self._home = home
 
     async def run(self) -> None:
         """Stream the job. Designed to be run as an asyncio Task."""
@@ -108,6 +113,8 @@ class JobRunner:
                   self._start_lift_index + 1, start_line)
 
         try:
+            if not await self._home_now():
+                return
             if self._origin_feed is not None:
                 if not await self._return_to_origin():
                     return
@@ -127,6 +134,25 @@ class JobRunner:
                 log.info("Job completed: %s", job.filename)
 
     # ------------------------------------------------------------------ #
+
+    async def _home_now(self) -> bool:
+        """Home and re-square (if this runner homes). False = the job ended."""
+        if self._home is None:
+            return True
+        job = self._job
+        job.phase = "homing"
+        log.info("Homing before lift %d", job.current_lift + 1)
+        try:
+            error = await self._home()
+        except asyncio.CancelledError:
+            raise
+        except Exception as exc:
+            error = f"Homing failed: {exc}"
+        job.phase = None
+        if error:
+            self._fail(error)
+            return False
+        return job.state in ("running", "held")
 
     async def _return_to_origin(self) -> bool:
         job = self._job
@@ -177,6 +203,9 @@ class JobRunner:
                     return
                 if job.layout.is_boundary(i):
                     log.info("Frame reposition confirmed — starting lift %d", ended + 2)
+                    job.current_lift = ended + 1
+                    if not await self._home_now():
+                        return
                 else:
                     log.info("Lift %d extended by the operator — continuing without a reposition", ended + 1)
             # Sixteenth-pass auto-Z: WITHIN-LIFT layer boundary. Fires only

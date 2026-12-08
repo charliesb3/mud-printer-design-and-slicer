@@ -479,7 +479,9 @@ function renderLifts(s) {
       " — Z is manual";
   }
 
-  if (job.phase === "origin") {
+  if (job.phase === "homing") {
+    summary.textContent = "Homing and squaring before this lift…";
+  } else if (job.phase === "origin") {
     summary.textContent = "Returning to the print origin…";
   } else if (job.executable === false) {
     summary.textContent = `${total} lifts — building structure only (not executable)`;
@@ -576,12 +578,17 @@ function renderSetup(s) {
   const running = !!(s.job && ["running", "held"].includes(s.job.state));
   const ready = s.connected && s.grbl_state === "Idle" && !running && !st.moving;
   document.getElementById("btn-set-origin").disabled = !ready;
+  const homeReady = s.connected && !running && !st.moving &&
+    (s.grbl_state === "Idle" || String(s.grbl_state || "").startsWith("Alarm"));
+  const homeBtn = document.getElementById("btn-home");
+  if (homeBtn) homeBtn.disabled = !homeReady;
   document.getElementById("btn-set-prime").disabled = !(ready && st.origin_set);
   document.getElementById("btn-prime").disabled = !(ready && st.prime_ready && st.positioning_enabled);
   renderOutline(s, ready);
 
   let note = st.note || "";
-  if (st.moving === "prime") note = "Moving to the prime position… (HOLD / STOP available)";
+  if (st.moving === "home") note = "Homing and squaring…";
+  else if (st.moving === "prime") note = "Moving to the prime position… (HOLD / STOP available)";
   else if (st.moving === "outline") note = "Tracing the outline… (HOLD / STOP available)";
   else if (!note && st.prime_ready && !st.positioning_enabled) note = "Prime uses the jog speed — jogging is disabled.";
   else if (!note && s.job && s.job.state === "awaiting_reposition")
@@ -1882,6 +1889,8 @@ const SET_ORIGIN_HOLD_MS = 1500;
 const PRIME_HOLD_MS = 1000;
 
 function attachSetupButtons() {
+  const homeBtn = document.getElementById("btn-home");
+  if (homeBtn) attachHoldButton(homeBtn, SET_ORIGIN_HOLD_MS, () => send({ type: "home" }));
   attachHoldButton(document.getElementById("btn-set-origin"), SET_ORIGIN_HOLD_MS,
     () => send({ type: "set_origin" }));
   attachHoldButton(document.getElementById("btn-prime"), PRIME_HOLD_MS,

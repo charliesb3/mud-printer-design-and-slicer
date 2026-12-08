@@ -16,6 +16,8 @@ WebSocket (/ws):
     job_start      {}
     confirm_reposition {lift: int}  — 0-based index of the lift about to start
     set_origin     {}  — print origin = current XY (work XY zero, G54)
+    home           {}  — $H (X, then each Y to its own switch = squared);
+                         the homed corner becomes the print origin
     set_prime      {}  — prime position = current XY (work coordinates)
     prime          {}  — move to the prime position (operator then runs the pump)
     outline        {}  — trace the loaded job's XY bounds at jog speed (preview in state)
@@ -466,7 +468,7 @@ async def _start_job(lift_index: Optional[int] = None) -> Optional[str]:
     if _current_job.kind == "building":
         # A building job is in work coordinates from the print origin and
         # starts by returning there.
-        if _state is None or not _state.setup.origin_set:
+        if (_state is None or not _state.setup.origin_set) and not config.HOME_EACH_LIFT:
             return "Set the print origin first (jog to it, then Set Origin)."
         origin_feed = _positioning_feed_in_min()
         if origin_feed is None:
@@ -502,8 +504,12 @@ async def _start_job(lift_index: Optional[int] = None) -> Optional[str]:
     # itself checks preconditions and latches `z_fault` on anything
     # unsafe.
     hook = _on_layer_boundary_hook if _state and _state.z_mode != "manual" else None
+    home = None
+    if config.HOME_EACH_LIFT and _current_job.kind == "building":
+        home = lambda: _run_homing(_comm, _state)   # noqa: E731
     runner = JobRunner(_comm, _current_job, origin_feed_in_min=origin_feed,
-                       on_layer_boundary=hook, start_lift_index=start_at)
+                       on_layer_boundary=hook, start_lift_index=start_at,
+                       home=home)
     _runner_task = asyncio.create_task(runner.run(), name="job-runner")
     log.info("Job started at lift %d (of %d)", start_at + 1, _current_job.total_lifts)
     return None
@@ -721,7 +727,8 @@ def _confirm_reposition(lift) -> Optional[str]:
             return f"GRBL must be Idle to continue (it is {_state.grbl_state})."
         if _state.setup.moving or (_jog_task and not _jog_task.done()):
             return "Wait until the machine has stopped moving."
-        if _current_job.kind == "building" and not _state.setup.origin_set:
+        if (_current_job.kind == "building" and not _state.setup.origin_set
+                and not config.HOME_EACH_LIFT):
             return "The print origin is not established — Set Origin before continuing."
     return _current_job.confirm_reposition(lift)
 
@@ -791,6 +798,57 @@ async def _set_origin() -> Optional[str]:
     setup.note = None
     log.info("Print origin set at machine XY %s", setup.origin_mpos)
     return None
+
+
+async def _run_homing(comm, state) -> Optional[str]:
+    """Home ($H): X to its switch, then each Y motor to its own switch (which
+    squares the gantry). The homed corner becomes the print origin: work XY
+    zero = machine XY zero. Returns None or why it failed."""
+    try:
+        result = await comm.send_command(config.HOME_COMMAND, live=True)
+        if result.startswith("error:"):
+            return f"Homing failed: {result}. Check the limit switches."
+        await comm.send_command("$$")           # read-only: learn report units ($13)
+        for cmd in ("G54", "G10 L2 P1 X0 Y0"):  # print origin = the homed corner
+            result = await comm.send_command(cmd)
+            if result.startswith("error:"):
+                return f"Controller refused {cmd} after homing: {result}"
+    except asyncio.CancelledError:
+        raise
+    except Exception as exc:
+        return f"Homing failed: {exc}"
+    if not await _fresh_status(timeout=3.0):
+        return "No status report after homing."
+    if state.grbl_state != "Idle":
+        return f"Homing did not finish cleanly (state {state.grbl_state}). Check the limit switches."
+    setup = state.setup
+    setup.origin_mpos = (0.0, 0.0)
+    setup.origin_set = True
+    setup.note = None
+    state.add_event("home", "Homed and squared — the home corner is the print origin")
+    log.info("Homed; print origin = machine XY 0,0")
+    return None
+
+
+async def _home() -> Optional[str]:
+    """Operator Home button (not while a job runs)."""
+    if _latched():
+        return _latched()
+    if _state is None or _comm is None or not _state.connected:
+        return "Not connected to the controller."
+    if _current_job and _current_job.state in ("running", "held"):
+        return "A job is running — wait for a frame reposition or stop the job."
+    if _state.setup.moving:
+        return "A positioning move is in progress."
+    if _jog_task and not _jog_task.done():
+        return "Release the jog button first."
+    if not (_state.grbl_state == "Idle" or _state.grbl_state.startswith("Alarm")):
+        return f"The controller must be Idle or in Alarm to home (it is {_state.grbl_state})."
+    _state.setup.moving = "home"
+    try:
+        return await _run_homing(_comm, _state)
+    finally:
+        _state.setup.moving = None
 
 
 async def _set_prime() -> Optional[str]:
@@ -1467,7 +1525,7 @@ _STATE_CHANGING = {"hold", "resume", "stop", "job_start", "z_start", "z_stop", "
                    "set_z_mode", "correct_z_estimate", "clear_z_fault",
                    "select_lift", "restart_lift", "restart_job",
                    "confirm_reposition", "set_machine_profile",
-                   "set_origin", "set_prime", "prime", "outline", "feed_override", "read_grbl",
+                   "set_origin", "home", "set_prime", "prime", "outline", "feed_override", "read_grbl",
                    "adjust_lift_end", "set_observed_layer", "measure_lift_height", "restore_planned_lifts",
                    "apply_lift_parameters"}
 
@@ -1667,8 +1725,8 @@ async def _handle_message(data: dict, ws: WebSocket) -> None:
         if msg_type == "adjust_lift_end" and not refusal:
             log.info("Lift %s end moved by the operator to line %s", data.get("lift"), data.get("at"))
 
-    elif msg_type in ("set_origin", "set_prime", "prime", "outline"):
-        action = {"set_origin": _set_origin, "set_prime": _set_prime, "prime": _prime,
+    elif msg_type in ("set_origin", "home", "set_prime", "prime", "outline"):
+        action = {"set_origin": _set_origin, "home": _home, "set_prime": _set_prime, "prime": _prime,
                   "outline": _outline}[msg_type]
         refusal = await action()
         if refusal:
