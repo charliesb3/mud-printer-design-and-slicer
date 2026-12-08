@@ -802,7 +802,11 @@ settings, saves them on the ESP32 with $CD=config.yaml, keeps a copy in esp32.js
 "Update ESP32 settings" from GitHub keeps them), and sets the printer profile's X/Y extents. Soft limits stay off
 until the real X/Y travel is measured (max_travel_mm 3048 is Assumed). The ESP32 that
 was flashed on Dec 6 is lost; a second board is being flashed by Charlie from Terminal
-(esptool in ~/esptool-venv) because the Remote Control sandbox cannot open the USB port.
+(esptool in ~/esptool-venv) because the Remote Control sandbox cannot open the USB port. Confirmed
+2026-12-07 evening: the second board (ESP32-D0WD-V3, MAC 58:2a:bd:7c:89:6c) flashed and hash
+verified; it booted its FluidNC access point; the tablet app 0.1.12 found it, joined it to Dirtworks
+(DHCP address 192.168.1.230 that night, may change; use Find ESP32), and "Update ESP32 settings"
+over Wi-Fi worked (about 5 s, rebooted, found again). Limit switches not yet wired; no motion yet.
 
 Operator decision 2026-12-04: replace the Pi + Uno with ONE ESP32 DevKit V1
 running FluidNC (X, Y1, Y2 with own limit switches for auto-squaring, X limit,
