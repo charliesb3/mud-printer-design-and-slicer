@@ -10,8 +10,9 @@ The pins here match [`config.yaml`](config.yaml); if one changes, change both.
 
 Labels: **Confirmed** = seen or measured on the hardware · **Proposed** = the plan, not yet
 built · **Assumed** = believed true, check before trusting it · **Unknown** = nobody knows yet.
-Nothing in this document has been powered up as wired here: the whole ESP32 wiring is
-**Proposed** until the bench checks at the end pass.
+**Update 2026-12-08:** Charlie wired the box, powered it up and runs it from the tablet.
+The power side below (sections 10–14) is now his as-built description. Rows still marked
+Proposed have not been checked one by one; the bench checks at the end still apply before printing.
 
 ## Wire colors
 
@@ -38,6 +39,11 @@ Colors are a convention for new wires. Existing wiring that already works keeps 
   switch COMs, the Kaleinavi COM, the MD13S logic GND and the 12→5 V buck's output − all land here.
 - **Do not tie the signal ground bus to the 48 V V−.** The DM556T signal inputs are
   opto-isolated from its motor power; keep it that way.
+- As built (Charlie, 2026-12-08) the box has three DIN rails of terminal blocks: a **120 V rail**
+  (L, N and PE blocks with separators), a **12 V rail** (+ and −) and a **5 V rail** (+ and −,
+  with the ESP32 mounted on the same DIN rail). The 5 V rail has 3 + and 4 − terminals; the extra
+  − is a tie that closes the ground loop back into the rest of the DC ground. On the map every
+  ground is a green "GND" label instead of a drawn wire.
 - The 12 V PSU V−, the buck and the MD13S share a ground through the buck and the MD13S
   (non-isolated parts). That is normal.
 - Protective earth: every PSU's PE / ⏚ terminal and the metal enclosure to the incoming earth
@@ -69,8 +75,8 @@ Left row (top to bottom):
 | D14 | 14 | Y1 limit switch NC | yellow | Proposed |
 | D12 | 12 | nothing (boot pin, avoid) | — | |
 | D13 | 13 | X limit switch NC | yellow | Proposed |
-| GND | — | buck OUT− and the signal ground bus (the GND pin next to VIN) | green | Proposed |
-| VIN | — | **buck OUT+ 5 V** (ESP32 power; 5 V only, never 12 V) | red | Charlie, 2026-12-07 (changed from USB power) |
+| GND | — | 5 V DIN rail − (the GND pin next to VIN) | green | Confirmed (Charlie, 2026-12-08) |
+| VIN | — | **5 V DIN rail + (from the buck)** (ESP32 power; 5 V only, never 12 V) | red | Charlie, 2026-12-07 (changed from USB power) |
 
 Right row (top to bottom):
 
@@ -188,8 +194,8 @@ with a feeler or tape, then re-home.
 | GND (logic; Charlie's lead may read "ND") | **signal ground bus** (it went to Pi ground, pin 9, before) | green | Proposed; check with a meter: power off, continuity mode, this wire beeps to VB− |
 | 5V (control header; Charlie's lead may read "NC") | **nothing, do not connect**: insulate or cap the loose end | — | Confirmed (record); it should not beep to VB− |
 | PWM to GND | 10 kΩ resistor (pull-down, keeps Z stopped while the ESP32 boots) | — | Proposed, still a commissioning item |
-| VB+ (power +) | 12 V PSU + (through its branch fuse) | red | existing |
-| VB− (power −) | 12 V PSU V− | black | existing |
+| VB+ (power +) | 12 V DIN rail + | red | existing |
+| VB− (power −) | 12 V DIN rail − | black | Confirmed (Charlie, 2026-12-08) |
 | MA, MB | Z actuator's two wires | existing | existing (swap them, or add `:low` to the DIR pin in config.yaml, if UP and DOWN are reversed) |
 
 ### 8. Z linear actuator
@@ -203,15 +209,15 @@ inputs (Pi build). Same wiring idea, just moved from Pi pins to ESP32 pins.
 
 | Terminal | Goes to | Wire | Status |
 |---|---|---|---|
-| +12 V | 12 V PSU + (through its branch fuse) | red | existing |
-| GND (power) | 12 V PSU V− | black | existing |
+| +12 V | 12 V DIN rail + | red | existing |
+| GND (power) | 12 V DIN rail − | black | Confirmed (Charlie, 2026-12-08) |
 | CH1 NO | ~1 kΩ → ESP32 D26 (REMOTE STOP / feed hold) | orange | Proposed |
 | CH2 NO | ~1 kΩ → ESP32 D27 (Z UP, hold to move) | orange | Proposed |
 | CH3 NO | ~1 kΩ → ESP32 D32 (Z DOWN, hold to move) | orange | Proposed |
 | CH4 NO | ~1 kΩ → ESP32 D33 (pump, reserved) | orange | Proposed, optional |
 | CH5 NO | ~1 kΩ → ESP32 D5 (no function yet) | orange | Proposed |
 | CH6 NO | ~1 kΩ → ESP32 D15 (no function yet) | orange | Proposed |
-| CH1–CH6 COM (commoned) | signal ground bus | green | Proposed |
+| CH1 COM … CH6 COM (one per channel) | ground (each one) | green | Confirmed wired (Charlie, 2026-12-08) |
 | NC contacts | nothing | — | |
 
 CH5 and CH6 (Charlie, 2026-12-07: wire all six now so later functions are software only).
@@ -224,29 +230,37 @@ Before connecting to the ESP32, check with the meter that every COM/NO is genuin
 potential-free (no 12 V on it): it was a VERIFY item for the Pi too. Z UP / Z DOWN channels
 must be set to momentary on the receiver.
 
-### 10. 12→5 V buck converter
+### 10. DC-DC buck (12–24 V in, 5 V out) and the 5 V DIN rail
 
-**Confirmed:** in the box, fed the Pi 4 and display (through a USB lead). Now it feeds the ESP32 through its VIN pin (Charlie, 2026-12-07); the USB lead is no longer used. If it has a spare USB output and enough current (rating **Unknown**), it could also keep the tablet charged; otherwise the tablet uses its own charger.
+**Confirmed (Charlie, 2026-12-08):** the buck takes + and − from the 12 V DIN rail and feeds the
+5 V DIN rail. The 5 V rail feeds the ESP32 (VIN and GND) and a USB-C lead that charges the
+tablet, plus one extra − terminal that ties into the ground loop (3 + and 4 − terminals in all).
+The buck's old USB lead is no longer used.
 
 | Terminal | Goes to | Wire | Status |
 |---|---|---|---|
-| IN + | 12 V PSU + (through its branch fuse) | red | existing |
-| IN − | 12 V PSU V− | black | existing |
-| OUT + (5 V) | ESP32 VIN | red | Charlie, 2026-12-07 |
-| OUT − | ESP32 GND (next to VIN) and the signal ground bus | green | Proposed |
-| USB lead | nothing (not used any more; tuck it away or remove it) | — | Charlie, 2026-12-07 |
+| IN + | 12 V DIN rail + | red | existing |
+| IN − | 12 V DIN rail − | black | Confirmed (Charlie, 2026-12-08) |
+| OUT + (5 V) | 5 V DIN rail + | red | Confirmed |
+| OUT − | 5 V DIN rail − | black | Confirmed |
+| 5 V rail + / − | ESP32 VIN / ESP32 GND (next to VIN) | red / green | Confirmed |
+| 5 V rail + / − | USB-C lead → tablet charging | red / black | Confirmed |
+| 5 V rail − (4th) | ground loop tie to the rest of the DC ground | green | Confirmed |
 
 Check the output is 5.0–5.2 V with the meter **before** connecting the ESP32.
 
 ### 11. 12 V PSU
 
-**Confirmed:** one 12 V PSU. Rating **Unknown**.
+**Confirmed:** one 12 V PSU. Rating **Unknown**. Its AC comes from the **input** side of the
+main switch (see 14), so the main switch / STOP does not turn it off.
 
 | Terminal | Goes to | Wire | Status |
 |---|---|---|---|
-| L, N, ⏚ | AC after the main switch (line, neutral, earth) | thick black, thick white, green | existing |
-| V+ | branch fuses → MD13S VB+, Kaleinavi +12 V, buck IN +, fan + | red | existing; fuse ratings **Unknown** |
-| V− | MD13S VB−, Kaleinavi GND, buck IN −, fan − | black | existing |
+| L | 12 V switch → fuse → main switch **L in** screw | thick black | Confirmed (Charlie, 2026-12-08); fuse rating **Unknown** |
+| N | main switch **N in** screw (unswitched) | thick white | Confirmed (Charlie, 2026-12-08) |
+| ⏚ (PE) | 120 V DIN rail PE block | green | Confirmed |
+| V+ | 12 V DIN rail + → receiver +12 V, MD13S VB+, buck IN + | red | Confirmed |
+| V− | 12 V DIN rail − → receiver −, MD13S VB−, buck IN − | black | Confirmed |
 
 ### 12. 48 V PSUs (two)
 
@@ -256,25 +270,41 @@ correct the map.
 
 | Terminal | Goes to | Wire | Status |
 |---|---|---|---|
-| L, N, ⏚ | AC after the main switch | thick black, thick white, green | existing |
+| L, N, ⏚ | 120 V DIN rail L, N, PE blocks (after the main switch) | thick black, thick white, green | Confirmed (Charlie, 2026-12-08) |
 | V+ | driver(s) +V | red "48V" | existing |
 | V− | driver(s) GND | black | existing |
 
 ### 13. Enclosure fan
 
-12 V, always on with control power. + to 12 V PSU V+ (fused), − to V−. Existing.
+**Unknown (2026-12-08):** an enclosure fan was in the older records, but Charlie's as-built
+description does not mention one, so it is off the map. Add it back if it is there.
 
-### 14. Mushroom E-stop, main switch, AC inlet and fuses
+### 14. AC inlet, main switch / STOP, 12 V switch and the 120 V DIN rail
 
-**Confirmed:** 120 VAC → existing AC protection / fuses → hardwired mushroom E-stop → main
-switch → all three PSUs. Unchanged. It cuts every PSU, including the ESP32's 5 V, so after
-an E-stop the ESP32 reboots and must be homed again. The tablet keeps the job on its own
-battery, so it can carry on at the right lift.
+As built (Charlie, 2026-12-08), replacing the older description:
+
+- **AC inlet (plug):** PE goes straight to the PE blocks on the 120 V DIN rail. L and N go to the
+  main switch inputs.
+- **Main power switch:** one unit with ON and OFF buttons; OFF has a large plastic lever
+  (mushroom-style) that pushes it. Charlie believes it switches **both L and N** (**Assumed**).
+  Its outputs go to the L and N blocks of the 120 V DIN rail.
+- **120 V DIN rail:** L, N and PE blocks with separators. L and N each feed 48 V PSU A and 48 V
+  PSU B. PE has five connections: the plug, the 12 V PSU, 48 V PSU A, 48 V PSU B and the metal
+  box frame.
+- **12 V branch:** from the main switch **input** screws, L goes through a separate 12 V switch,
+  then a fuse (rating **Unknown**), to the 12 V PSU; N goes straight to the 12 V PSU. This lets
+  the electronics run with the 48 V supplies off.
+
+**Safety consequence (raised 2026-12-08, decision with Charlie):** the main switch / STOP does
+**not** turn off the 12 V side, so the ESP32, the receiver and the MD13S / Z actuator stay
+powered after STOP. Only the steppers lose power. The two ways out: move the 12 V tap to the
+output side of the main switch (keeping the 12 V switch for "electronics only"), or keep it and
+treat STOP as motors-only, with Z stopped by the remote STOP / software.
 
 ### 15. Galaxy Tab Active3 (host) and the Mac
 
 No wires. Both reach the ESP32 over Wi-Fi (Dirtworks on the bench, the ESP32's own
-"FluidNC" network or the tablet's hotspot off-grid). The tablet charges from its own charger.
+"FluidNC" network or the tablet's hotspot off-grid). The tablet charges from the USB-C lead on the 5 V DIN rail (Charlie, 2026-12-08).
 
 ### Removed from the box
 
