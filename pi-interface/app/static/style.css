@@ -1145,3 +1145,10 @@ html.touch .ts-thumb.disabled { opacity: 0.2; cursor: default; }
   color: var(--amber);
   font-weight: 600;
 }
+
+/* ESP32 panel (2026-12-11): roomier size rows and buttons */
+#esp32-panel .printer-grid { grid-template-columns: 150px minmax(0, 1fr); }
+#esp32-panel .lim-row { display: flex; gap: 10px; align-items: center; }
+#esp32-panel .lim-row input { width: 110px; }
+#esp32-panel .lim-row .ctrl-btn { flex: 0 0 220px; min-height: 44px; }
+#esp32-panel .controls-row.compact .ctrl-btn { min-width: 170px; }
