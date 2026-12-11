@@ -49,6 +49,7 @@
 #include "Machine/MachineConfig.h"
 #include "Protocol.h"                // limitEvent, rtResetEvent, protocol_send_event
 #include "Stepping.h"
+#include "MotionControl.h"       // mc_critical
 
 #include <freertos/FreeRTOS.h>
 #include <freertos/task.h>
@@ -110,6 +111,24 @@ namespace MudGuard {
     }
     static const ArgEvent missedSwitchEvent { onMissedSwitch };
 
+    // not homing, limit switches on: a switch opened and the controller missed it
+    static void onMissedHardLimit(void* arg) {
+        int i = int(reinterpret_cast<intptr_t>(arg));
+        if (!(state_is(State::Cycle) || state_is(State::Jog) || state_is(State::Idle) || state_is(State::Hold))) return;
+        if (!gpio_read(SW[i].pin) || viewOf(i)) return;
+        setView(i, true);
+        injected = injected + 1;
+        log_error("MudGuard: " << SW[i].name << " switch opened but the controller missed it; hard limit");
+        mc_critical(ExecAlarm::HardLimit);
+    }
+    static const ArgEvent missedHardLimitEvent { onMissedHardLimit };
+
+    static bool hardLimitsOn(int i) {
+        auto ax = config->_axes->_axis[SW[i].axis];
+        auto mo = ax ? ax->_motors[SW[i].motor] : nullptr;
+        return mo && mo->_hardLimits;
+    }
+
     static void onResync(void* arg) {                // not homing: make the view match the pin
         int i = int(reinterpret_cast<intptr_t>(arg));
         if (state_is(State::Homing)) return;
@@ -167,6 +186,14 @@ namespace MudGuard {
                 if (openSince[i] == 0) {
                     openSince[i] = t ? t : 1;
                     stepsAt[i]   = Machine::Stepping::getSteps(axis_t(SW[i].axis));
+                }
+                if (!homing) {
+                    // jog / print / idle with switches on: same 5 ms backstop as homing
+                    if (!viewOf(i) && !asked[i] && t - openSince[i] >= 5 && hardLimitsOn(i)) {
+                        asked[i] = true;
+                        protocol_send_event(&missedHardLimitEvent, reinterpret_cast<void*>(intptr_t(i)));
+                    }
+                    continue;
                 }
                 if (!approach) continue;
                 if (!viewOf(i) && !asked[i] && t - openSince[i] >= 5) {
