@@ -339,7 +339,7 @@ namespace {
     // both Y motors into one "Y", so report each motor's switch separately.
     Error cLimits(const char*, AuthenticationLevel, Channel& out) {
         auto bits = Machine::Axes::posLimitMask | Machine::Axes::negLimitMask;
-        auto on   = [&](int axis, int motor) { return (bits >> Machine::Axes::motor_bit(axis, motor)) & 1 ? "1" : "0"; };
+        auto on   = [&](int axis, int motor) { return (bits >> Machine::Axes::motor_bit(axis_t(axis), motor_t(motor))) & 1 ? "1" : "0"; };
         std::string s = "MUDLIM:X=";
         s += on(0, 0);
         s += "|Y1=";
