@@ -186,6 +186,7 @@ class AppState:
         self.overrides: Optional[tuple] = None
         self.pins: str = ""
         self.last_alarm: Optional[dict] = None   # the ALARM:n behind the current Alarm state
+        self.unlock_note: str = ""               # outcome of the last Unlock, shown in the alarm box
         self.buffer: Optional[tuple] = None
         self.wco: Optional[tuple] = None
         self.line_number: Optional[int] = None
@@ -273,6 +274,7 @@ class AppState:
             self.setup.invalidate("GRBL alarm (machine position may be lost)")
         else:
             self.last_alarm = None              # cleared (Unlock / reset)
+            self.unlock_note = ""
 
     def note_alarm(self, line: str) -> None:
         """An `ALARM:n` message from GRBL."""
@@ -288,11 +290,12 @@ class AppState:
         if not str(self.grbl_state or "").lower().startswith("alarm"):
             return None
         if self.last_alarm:
-            return dict(self.last_alarm)
+            return dict(self.last_alarm, unlock_note=self.unlock_note)
         code = _code(str(self.grbl_state))
         if code is not None:
-            return {"line": self.grbl_state, "code": code, "detail": describe_alarm(code)}
-        return {"line": "Alarm", "code": None,
+            return {"line": self.grbl_state, "code": code, "detail": describe_alarm(code),
+                    "unlock_note": self.unlock_note}
+        return {"line": "Alarm", "code": None, "unlock_note": self.unlock_note,
                 "detail": "The controller is in alarm but its alarm number wasn't received (it was raised "
                           "before this app connected, e.g. after a reset, a crash or failed homing)."}
 

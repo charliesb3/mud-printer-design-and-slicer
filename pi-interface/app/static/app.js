@@ -2310,6 +2310,9 @@ function renderAlarm(s) {
   if (!a) { box.hidden = true; alarmBoxOpen = false; return; }
   document.getElementById("alarm-line").textContent = a.line + (a.code != null ? "" : "");
   document.getElementById("alarm-detail").textContent = a.detail || "";
+  const res = document.getElementById("alarm-result");
+  res.textContent = a.unlock_note || "";
+  res.hidden = !a.unlock_note;
   box.hidden = !alarmBoxOpen;
 }
 document.getElementById("grbl-state").addEventListener("click", () => {
@@ -2319,3 +2322,4 @@ document.getElementById("grbl-state").addEventListener("click", () => {
 });
 document.getElementById("alarm-close").addEventListener("click", () => { alarmBoxOpen = false; renderAlarm(lastState); });
 document.getElementById("alarm-unlock").addEventListener("click", () => send({ type: "unlock" }));
+document.getElementById("alarm-reset").addEventListener("click", () => send({ type: "controller_reset" }));

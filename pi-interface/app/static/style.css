@@ -1180,3 +1180,7 @@ button { -webkit-touch-callout: none; -webkit-user-select: none; user-select: no
 
 .sw-chip.unknown { opacity: .6; border-style: dashed; }
 .sw-diag-warn { color: var(--red); font-weight: 600; }
+#alarm-box .alarm-result { background: #7f1d1d; color: #fff; padding: 10px; border-radius: 6px; font-weight: 600; }
+#alarm-box .alarm-result[hidden] { display: none; }
+#alarm-box .alarm-reset { width: 100%; min-height: 44px; margin-top: 8px; font-size: 16px; background: none;
+  color: inherit; border: 1px solid currentColor; border-radius: 6px; }

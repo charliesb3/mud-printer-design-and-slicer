@@ -27,6 +27,15 @@ ALARMS = {
     18: "Limit switch hit while probing.",
 }
 
+FLUIDNC_ERRORS = {   # FluidNC (ESP32) codes the tablet can meet (2026-12-11)
+    9: "Locked: the controller is in alarm.",
+    40: "A startup / control pin is active (check the remote STOP, feed hold and limit inputs).",
+    152: "The ESP32's settings file (config.yaml) has a problem, so the controller stays locked. "
+         "Tap Update ESP32 settings to reinstall it, or read the ESP32 startup log.",
+    150: "A pin in the ESP32 settings is invalid.",
+    151: "A runtime ESP32 setting was refused.",
+}
+
 ERRORS = {
     1: "G-code words consist of a letter and a value. Letter was not found.",
     2: "Numeric value format is not valid or missing an expected value.",
@@ -90,4 +99,4 @@ def describe_alarm(code: int) -> str:
 
 
 def describe_error(code: int) -> str:
-    return ERRORS.get(code, "Unknown error.")
+    return ERRORS.get(code) or FLUIDNC_ERRORS.get(code, "Unknown error.")

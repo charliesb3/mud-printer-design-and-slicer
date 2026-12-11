@@ -1877,13 +1877,40 @@ async def _handle_message(data: dict, ws: WebSocket) -> None:
                                "then turn them on again.")
             except Exception:
                 pass
-            info = _state.alarm_info() or {}
-            await _notify(ws, f"Still in alarm ({info.get('line') or result.strip()}): "
-                              f"{info.get('detail') or 'the controller did not unlock'}.{why}")
+            reply = result.strip().splitlines()[-1] if result.strip() else "no reply"
+            if reply.startswith("error:"):
+                from ..grbl.codes import describe_error
+                try:
+                    reply += " — " + describe_error(int(reply.split(":", 1)[1]))
+                except ValueError:
+                    pass
+            note = (f"Unlock didn't take. Controller replied: {reply}.{why} If it still won't clear, "
+                    "tap Restart controller below.")
+            _state.unlock_note = note
+            await _notify(ws, note)
         else:
+            _state.unlock_note = ""
             await _notify(ws, "Alarm cleared, now Idle. Machine position may be off: set the origin or home "
                               "again before printing.", "info")
         await broadcast_state()
+    elif msg_type == "controller_reset":
+        # Escape hatch from the alarm box: soft reset (0x18). Only when nothing
+        # is moving, so it can't raise "reset while in motion".
+        if _current_job and _current_job.is_active:
+            await _notify(ws, "Can't restart the controller while a job is active.")
+            return
+        st = str(_state.grbl_state or "") if _state else ""
+        if not st.lower().startswith(("alarm", "idle")):
+            await _notify(ws, f"Can't restart the controller while it is {st}. Tap STOP first.")
+            return
+        if _comm:
+            await _comm.send_realtime(b"\x18")
+            log.info("Controller restart (0x18) from the alarm box")
+            if _state:
+                _state.add_event("reset", "Controller restart (0x18)", "from the alarm box")
+                _state.unlock_note = "Controller restarted. If it still shows Alarm, tap Clear alarm (Unlock) again."
+            await _notify(ws, "Controller restarted.", "info")
+            await broadcast_state()
     else:
         log.debug("Unknown WS message type: %s", msg_type)
 

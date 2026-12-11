@@ -6,7 +6,7 @@
   <title>Mud Printer</title>
   <!-- Query string bumps on each release so Chromium kiosk reloads instead of
        serving the cached old file. Change the value whenever CSS / JS change. -->
-  <link rel="stylesheet" href="/style.css?v=2026-12-11-8" />
+  <link rel="stylesheet" href="/style.css?v=2026-12-11-9" />
   <!-- No-cache fallback for the kiosk, which otherwise serves CSS/JS from
        disk cache for days. -->
   <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate" />
@@ -64,7 +64,9 @@
     <p id="alarm-detail"></p>
     <p class="alarm-hint">Unlock clears the alarm so you can jog. It doesn't fix the cause: if a limit switch
       is still pressed, jog away from it, and set the origin or home again before printing.</p>
+    <p id="alarm-result" class="alarm-result" hidden></p>
     <button id="alarm-unlock" class="alarm-unlock">Clear alarm (Unlock)</button>
+    <button id="alarm-reset" class="alarm-reset">Restart controller</button>
   </div>
 
   <!-- WebSocket connection indicator -->
@@ -631,7 +633,7 @@
 
 </div><!-- #app -->
 
-<script src="/app.js?v=2026-12-11-8"></script>
-<script src="/esp32.js?v=2026-12-11-8"></script>
+<script src="/app.js?v=2026-12-11-9"></script>
+<script src="/esp32.js?v=2026-12-11-9"></script>
 </body>
 </html>
