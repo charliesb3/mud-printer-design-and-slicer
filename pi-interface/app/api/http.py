@@ -833,6 +833,11 @@ async def _run_homing(comm, state) -> Optional[str]:
     squares the gantry). The homed corner becomes the print origin: work XY
     zero = machine XY zero. Returns None or why it failed."""
     try:
+        if config.CONTROLLER_LINK == "tcp":
+            try:   # make sure FluidNC is listening to every switch (see MudZ $Mud/Rearm)
+                await comm.send_command("$Mud/Rearm", timeout=2.0)
+            except Exception as exc:
+                log.warning("$Mud/Rearm failed (older firmware?): %s", exc)
         result = await comm.send_command(config.HOME_COMMAND, live=True)
         if result.startswith("error:"):
             return f"Homing failed: {result}. Check the limit switches."

@@ -45,6 +45,10 @@
 #include "Channel.h"
 #include "Machine/Axes.h"
 #include "Driver/fluidnc_gpio.h"  // gpio_read: live limit pin levels
+#include "Machine/Homing.h"
+#include "Machine/MachineConfig.h"
+#include "Protocol.h"                // limitEvent, rtResetEvent, protocol_send_event
+#include "Stepping.h"
 
 #include <freertos/FreeRTOS.h>
 #include <freertos/task.h>
@@ -54,6 +58,98 @@
 #include <cstdlib>
 #include <cstring>
 #include <string>
+
+// ---------------------------------------------------------------------------
+// Limit guard (Charlie, 2026-12-11). On the trial machine X homed straight
+// through its switch while the switch read OPEN on the live pin display, so
+// FluidNC's own limit handling missed it. This task reads the three switch
+// pins directly every 1 ms and, during a homing approach:
+//   1. if a switch is open but FluidNC has not registered it for 5 ms, it
+//      registers it the same way FluidNC would (limit flag + homing event),
+//      so homing and squaring carry on normally; and
+//   2. if an axis keeps moving more than 5 mm after its switch opened, it
+//      resets the controller (same as STOP) so nothing gets crushed.
+// Each action is logged ([MSG:ERR: MudGuard ...]) and counted in $Mud/Limits.
+namespace MudGuard {
+    struct Sw { pinnum_t pin; int axis; int motor; const char* name; };
+    static const Sw SW[3] = { { 13, 0, 0, "X" }, { 14, 1, 0, "Y1" }, { 4, 1, 1, "Y2" } };   // must match config.yaml
+
+    // Our own event (not FluidNC's limitEvent, whose handler dereferences a LimitPin
+    // if the state has left Homing by the time it runs).
+    static void onMissedSwitch(void*) {
+        if (state_is(State::Homing)) {
+            Machine::Homing::limitReached();
+        }
+    }
+    static const ArgEvent missedSwitchEvent { onMissedSwitch };
+
+    volatile uint32_t injected = 0;   // times the guard registered a missed switch
+    volatile uint32_t resets   = 0;   // times the guard had to reset the controller
+
+    static void task(void*) {
+        uint32_t openSince[3] = { 0, 0, 0 };
+        bool     forced[3]    = { false, false, false };
+        int64_t  stepsAt[3]   = { 0, 0, 0 };
+        bool     tripped      = false;
+        while (true) {
+            vTaskDelay(1);
+            uint32_t t        = xTaskGetTickCount() * portTICK_PERIOD_MS;
+            bool     approach = state_is(State::Homing) && Machine::Homing::approach();
+            if (!state_is(State::Homing)) {
+                tripped = false;
+            }
+            for (int i = 0; i < 3; i++) {
+                const Sw& w    = SW[i];
+                uint32_t  bit  = 1u << Machine::Axes::motor_bit(axis_t(w.axis), motor_t(w.motor));
+                bool      open = gpio_read(w.pin);
+                bool      seen = (Machine::Axes::posLimitMask | Machine::Axes::negLimitMask) & bit;
+
+                if (!open) {
+                    openSince[i] = 0;
+                    if (forced[i]) {   // undo what we set, now that the switch has closed again
+                        Machine::Axes::negLimitMask &= ~bit;
+                        if (auto lv = Machine::Stepping::limit_var(axis_t(w.axis), motor_t(w.motor))) *lv = false;
+                        forced[i] = false;
+                    }
+                    continue;
+                }
+                if (openSince[i] == 0) {
+                    openSince[i] = t ? t : 1;
+                    stepsAt[i]   = Machine::Stepping::getSteps(axis_t(w.axis));
+                }
+                if (!approach) {
+                    continue;
+                }
+                if (!seen && !forced[i] && t - openSince[i] >= 5) {
+                    Machine::Axes::negLimitMask |= bit;
+                    if (auto lv = Machine::Stepping::limit_var(axis_t(w.axis), motor_t(w.motor))) *lv = true;
+                    forced[i] = true;
+                    injected  = injected + 1;
+                    protocol_send_event(&missedSwitchEvent, nullptr);
+                    log_error("MudGuard: " << w.name << " switch open but FluidNC missed it; registered it");
+                }
+                auto  ax   = config->_axes->_axis[w.axis];
+                float spmm = ax ? ax->_stepsPerMm : 25.0f;
+                float moved = fabsf(float(Machine::Stepping::getSteps(axis_t(w.axis)) - stepsAt[i])) / spmm;
+                if (!tripped && moved > 5.0f) {
+                    tripped = true;
+                    resets  = resets + 1;
+                    log_error("MudGuard: " << w.name << " still moving " << moved << " mm after its switch opened; resetting");
+                    protocol_send_event(&rtResetEvent);
+                }
+            }
+        }
+    }
+
+    void start() {
+        static bool started = false;
+        if (!started) {
+            started = true;
+            xTaskCreatePinnedToCore(task, "mudguard", 3072, nullptr, 3, nullptr, 1);
+            log_info("MudGuard watching X:gpio.13 Y1:gpio.14 Y2:gpio.4");
+        }
+    }
+}
 
 namespace {
     enum Dir : int8_t { STOP = 0, UP = 1, DOWN = -1 };
@@ -223,6 +319,7 @@ public:
     }
 
     void init() override {
+        MudGuard::start();   // the limit guard runs even if Z is not configured
         if (!_pwm_pin.defined() || !_dir_pin.defined()) {
             log_error("MudZ: pwm_pin and dir_pin are required; Z disabled");
             instance = nullptr;
@@ -360,7 +457,32 @@ namespace {
         s += ctl(1, 0);
         s += "|CY2=";
         s += ctl(1, 1);
+        s += "|G=";
+        s += std::to_string(MudGuard::injected);
+        s += "/";
+        s += std::to_string(MudGuard::resets);
         log_info_to(out, s);
+        return Error::Ok;
+    }
+
+    // Re-arm every limit switch (2026-12-11). FluidNC stops listening to a switch
+    // that fires during a homing approach and only listens again in that axis's
+    // pull-off; a homing run aborted by STOP leaves it deaf until a reboot. The
+    // tablet sends this before every Home & square.
+    Error cRearm(const char*, AuthenticationLevel, Channel& out) {
+        int n = 0;
+        for (int a = 0; a < 2; a++) {
+            auto ax = config->_axes->_axis[a];
+            if (!ax) continue;
+            for (int m = 0; m < 2; m++) {
+                auto mo = ax->_motors[m];
+                if (mo && mo->hasSwitches()) {
+                    mo->rearmSwitches();
+                    n++;
+                }
+            }
+        }
+        log_info_to(out, "MUDREARM:" << n);
         return Error::Ok;
     }
 
@@ -373,6 +495,7 @@ namespace {
             new ReportCommand("ZD", "Z/Duty", cDuty, anyState);
             new ReportCommand("ZT", "Z/State", cState, anyState);
             new ReportCommand("ML", "Mud/Limits", cLimits, anyState);
+            new UserCommand("MR", "Mud/Rearm", cRearm, anyState);
         }
     } register_commands __attribute__((init_priority(200)));
 }

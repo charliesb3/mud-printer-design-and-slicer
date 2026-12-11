@@ -128,6 +128,7 @@
       $("sw-diag-note").classList.toggle("sw-diag-warn", !!(r.merged_y || r.mismatch));
       $("sw-diag-note").textContent = r.error ? r.error :
         (r.mismatch ? "WARNING: " + r.mismatch + " " : "") +
+        (r.guard ? r.guard + " " : "") +
         (r.merged_y ? "The ESP32 still has old firmware, so Y1 and Y2 can't be told apart. Tap Update ESP32 firmware (not settings) above to see each Y switch on its own. " : "") +
         (r.source === "controller" ? "Older ESP32 firmware: this is the controller's view, not a direct pin reading. Install the newest firmware. " : "") +
         "Green = closed (ready). Red = open: pressed, or a broken wire or loose connection. Display only; the ESP32 does the stopping.";

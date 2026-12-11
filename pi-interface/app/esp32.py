@@ -440,6 +440,10 @@ async def esp32_switch_states():
         out = {"switches": st, "source": "pins" if ctl is not None else "controller", "error": None}
         if ctl is not None:
             out["controller"] = ctl
+            g = re.search(r"\|G=(\d+)/(\d+)", reply)
+            if g and (int(g.group(1)) or int(g.group(2))):
+                out["guard"] = (f"Safety guard: since the ESP32 started, it caught {g.group(1)} switch(es) the "
+                                f"controller missed during homing and had to stop the machine {g.group(2)} time(s).")
             bad = [_NAMES[k] for k in st if st[k] != ctl[k]]
             if bad:
                 out["mismatch"] = (f"The controller's own view of {', '.join(bad)} disagrees with the pin: "
