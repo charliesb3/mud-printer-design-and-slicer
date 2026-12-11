@@ -508,6 +508,22 @@
         <input type="text" id="esp32-host-input" placeholder="or type an address, e.g. 192.168.1.60" />
         <button class="ctrl-btn btn-setup" id="esp32-host-save">Use address</button>
       </div>
+      <div class="diag-title">Limit switches</div>
+      <p class="est-note">Off (the default): no limit switches and no homing; jog to the origin and press
+        "Set origin here". On: the switches stop the machine at the ends, and it homes and squares before
+        every lift. Turn them on only once all three are wired and each one has been tested by hand.</p>
+      <div class="printer-grid">
+        <label>Tablet setting</label><span id="sw-state">—</span>
+        <label>ESP32 is using</label><span id="sw-live">—</span>
+      </div>
+      <div class="controls-row compact">
+        <button class="ctrl-btn btn-setup" id="sw-on">Turn limit switches ON</button>
+        <button class="ctrl-btn btn-setup" id="sw-off">Turn limit switches OFF</button>
+      </div>
+      <div class="diag-title">Phones as remotes</div>
+      <p class="est-note">Any phone on the same Wi-Fi as this tablet can open this address for STOP, HOLD and
+        Z up / down (the tablet stays the host):</p>
+      <div class="printer-grid"><label>Phone address</label><span id="phone-url">—</span></div>
       <div class="diag-title">Machine size and limits (saved on the ESP32)</div>
       <p class="est-note">Travel is measured from the home corner. To measure: Home &amp; square, jog slowly to the far
         end of the frame, then press "Use current" for that axis. Limit switches stop the machine when a switch
@@ -520,7 +536,6 @@
         <label for="lim-y">Y travel (in)</label>
         <span style="display:flex;gap:8px;align-items:center"><input id="lim-y" type="number" min="1" step="0.1" inputmode="decimal" />
           <button class="ctrl-btn btn-setup" id="lim-y-here" type="button">Use current Y</button></span>
-        <label for="lim-hard">Limit switches (hard limits)</label><input id="lim-hard" type="checkbox" checked />
         <label for="lim-soft">Size limit (soft limits)</label><input id="lim-soft" type="checkbox" />
         <label>ESP32 is using</label><span id="lim-live">—</span>
       </div>

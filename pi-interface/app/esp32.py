@@ -84,6 +84,20 @@ _SOFT = {"x": "/axes/x/soft_limits", "y": "/axes/y/soft_limits"}
 _HARD = ["/axes/x/motor0/hard_limits", "/axes/y/motor0/hard_limits", "/axes/y/motor1/hard_limits"]
 
 
+_CHECK = "/start/check_limits"
+
+
+def limit_switches_on() -> bool:
+    """Charlie, 2026-12-11: limit switches are a tablet setting, OFF until he
+    turns them on. Off = no hard limits, no homing (origin set by hand)."""
+    return bool(_read_saved().get("switches", False))
+
+
+def _switch_commands(on: bool) -> list[str]:
+    b = "true" if on else "false"
+    return [f"${p}={b}" for p in _HARD]
+
+
 def _limits_from_body(body: dict) -> dict:
     out = {}
     for axis in ("x", "y"):
@@ -95,7 +109,7 @@ def _limits_from_body(body: dict) -> dict:
             raise HTTPException(400, f"{axis.upper()} travel must be between 1 and 1000 inches.")
         out[f"{axis}_in"] = round(v, 3)
     out["soft"] = bool(body.get("soft"))
-    out["hard"] = bool(body.get("hard", True))
+    out["hard"] = limit_switches_on()          # set only by the limit-switch toggle
     return out
 
 
@@ -133,6 +147,14 @@ def patch_config(text: str, lim: dict) -> str:
                 line = f"{m.group(1)}hard_limits: {h}   # set from the tablet{nl}"
         out.append(line)
     return "".join(out)
+
+
+def patch_switches(text: str, on: bool) -> str:
+    """config.yaml with the tablet's limit-switch choice (hard limits and the
+    power-on switch check) written in."""
+    v = "true" if on else "false"
+    text = re.sub(r"(?m)^(\s+)hard_limits:.*$", lambda m: f"{m.group(1)}hard_limits: {v}   # set from the tablet", text)
+    return re.sub(r"(?m)^(\s+)check_limits:.*$", lambda m: f"{m.group(1)}check_limits: {v}   # set from the tablet", text)
 
 
 def _read_setting(path: str) -> Optional[str]:
@@ -336,8 +358,11 @@ async def esp32_update(request: Request):
         try:
             if what == "settings":
                 lim = _read_saved().get("limits")
+                text = data.decode("utf-8")
                 if lim:                         # keep the travel and limits set on the tablet
-                    data = patch_config(data.decode("utf-8"), lim).encode("utf-8")
+                    text = patch_config(text, dict(lim, hard=limit_switches_on()))
+                text = patch_switches(text, limit_switches_on())
+                data = text.encode("utf-8")
                 await asyncio.to_thread(_upload, "/files", "/config.yaml", data)
                 try:
                     await asyncio.to_thread(_command, "$Bye", None, 2.0)
@@ -357,6 +382,67 @@ async def esp32_update(request: Request):
     except HTTPException as exc:
         _last = {"action": what, "ok": False, "message": exc.detail}
         raise
+    finally:
+        _busy = None
+
+
+@router.get("/api/phone-remote")
+async def phone_remote(request: Request):
+    """Addresses a phone on the same Wi-Fi can open to use as a remote."""
+    port = request.url.port or 8000
+    ips = await asyncio.to_thread(_local_ipv4)
+    return {"urls": [f"http://{ip}:{port}/remote.html" for ip in ips]}
+
+
+@router.get("/api/esp32/limit-switches")
+async def esp32_get_switches():
+    """The tablet's switch setting, and what the ESP32 is actually using."""
+    live = None
+    error = None
+    try:
+        v = await asyncio.to_thread(_read_setting, _HARD[0])
+        live = None if v is None else v.lower() == "true"
+    except Exception as exc:
+        error = f"Could not read the ESP32 at {config.FLUIDNC_HOST}: {exc}"
+    return {"on": limit_switches_on(), "live": live, "error": error}
+
+
+@router.post("/api/esp32/limit-switches")
+async def esp32_set_switches(request: Request):
+    """Turn the limit switches on or off on the ESP32 (saved in its flash).
+    On: hard limits, and Home & square before every lift. Off: no hard limits,
+    no homing; the origin is set by hand."""
+    global _busy, _last
+    on = bool((await request.json()).get("on"))
+    _refuse_if_busy("turn the limit switches " + ("on" if on else "off"))
+    _busy = "turning the limit switches " + ("on" if on else "off")
+    try:
+        try:
+            for cmd in _switch_commands(on):
+                reply = await asyncio.to_thread(_command, cmd)
+                if "error" in reply.lower():
+                    raise HTTPException(502, f"The ESP32 refused {cmd}: {reply.strip()}")
+            try:                                    # best effort: no switch check at power-on when off
+                await asyncio.to_thread(_command, f"${_CHECK}={'true' if on else 'false'}")
+            except Exception:
+                pass
+            await asyncio.to_thread(_command, "$CD=config.yaml", None, 10.0)
+        except HTTPException:
+            raise
+        except Exception as exc:
+            raise HTTPException(502, f"Could not reach the ESP32 at {config.FLUIDNC_HOST}: {exc}")
+        saved = _read_saved()
+        lim = saved.get("limits")
+        if lim:
+            lim["hard"] = on
+            _write_saved(switches=on, limits=lim)
+        else:
+            _write_saved(switches=on)
+        _last = {"action": "switches", "ok": True, "on": on,
+                 "message": ("Limit switches ON. The machine homes and squares before every lift."
+                             if on else
+                             "Limit switches OFF. No homing: jog to the origin and press Set origin here.")}
+        return _last
     finally:
         _busy = None
 
@@ -415,7 +501,6 @@ async def esp32_set_limits(request: Request):
             note = f" The printer profile was not updated: {exc}"
         _last = {"action": "limits", "ok": True, "limits": lim,
                  "message": (f"Saved on the ESP32: X {lim['x_in']:g} in, Y {lim['y_in']:g} in; "
-                             f"limit switches {'on' if lim['hard'] else 'OFF'}; "
                              f"size limit {'on' if lim['soft'] else 'off'}.") + note}
         return _last
     except HTTPException as exc:

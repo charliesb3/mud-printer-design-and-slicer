@@ -22,7 +22,7 @@ planner_blocks: 32
 
 start:
   must_home: false           # the controller homes before every lift (HOME_EACH_LIFT); jogging stays possible without homing
-  check_limits: true
+  check_limits: false        # the tablet turns this on with the limit switches
 
 stepping:
   engine: RMT
@@ -53,7 +53,7 @@ axes:
       feed_scaler: 1.1
     motor0:
       limit_neg_pin: gpio.13:pu        # NC switch to GND: idle LOW, pressed or broken wire HIGH
-      hard_limits: true
+      hard_limits: false               # off until turned on from the tablet (Charlie, 2026-12-11)
       pulloff_mm: 6
       standard_stepper:
         step_pin: gpio.16              # -> X DM556T PUL+
@@ -81,7 +81,7 @@ axes:
     # Y position (adjust one with a feeler or tape, then re-home).
     motor0:
       limit_neg_pin: gpio.14:pu        # Y1 switch, NC
-      hard_limits: true
+      hard_limits: false               # off until turned on from the tablet (Charlie, 2026-12-11)
       pulloff_mm: 6
       standard_stepper:
         step_pin: gpio.18              # -> Y1 DM556T PUL+
@@ -89,7 +89,7 @@ axes:
         disable_pin: NO_PIN
     motor1:
       limit_neg_pin: gpio.4:pu         # Y2 switch, NC
-      hard_limits: true
+      hard_limits: false               # off until turned on from the tablet (Charlie, 2026-12-11)
       pulloff_mm: 6
       standard_stepper:
         step_pin: gpio.21              # -> Y2 DM556T PUL+

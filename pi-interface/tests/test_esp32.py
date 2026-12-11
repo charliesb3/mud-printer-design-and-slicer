@@ -87,14 +87,15 @@ def test_set_and_read_limits(client, monkeypatch):
         return "ok"
     sent_other = []
     monkeypatch.setattr(esp32, "_command", cmd)
+    # the size form no longer sets the switches: they follow the switch toggle (off by default)
     r = client.post("/api/esp32/limits", json={"x_in": "96", "y_in": 120, "soft": True, "hard": True})
     assert r.status_code == 200, r.text
     assert sent_other == ["$CD=config.yaml"]
     assert fake["/axes/x/max_travel_mm"] == "2438.400"
     saved = json.loads(open("esp32.json").read())["limits"]
-    assert saved == {"x_in": 96.0, "y_in": 120.0, "soft": True, "hard": True}
+    assert saved == {"x_in": 96.0, "y_in": 120.0, "soft": True, "hard": False}
     live = client.get("/api/esp32/limits").json()["live"]
-    assert live == {"x_in": 96.0, "y_in": 120.0, "soft": True, "hard": True}
+    assert live == {"x_in": 96.0, "y_in": 120.0, "soft": True, "hard": False}
     prof = json.loads(open("machine_profile.json").read())   # the job pre-check uses the same size
     assert prof["x_extent"] == 96.0 and prof["y_extent"] == 120.0
 
@@ -109,3 +110,49 @@ def test_set_and_read_limits(client, monkeypatch):
 def test_limits_validation(client):
     r = client.post("/api/esp32/limits", json={"x_in": "", "y_in": 100})
     assert r.status_code == 400
+
+
+# ------------------------------------------------------------------ limit-switch toggle (2026-12-11)
+def test_limit_switches_toggle(client, monkeypatch):
+    fake, other = {}, []
+
+    def cmd(c, host=None, timeout=5.0):
+        if "=" in c and c.startswith("$/"):
+            k, v = c[1:].split("=", 1)
+            fake[k] = v
+            return "ok"
+        if c.startswith("$/"):
+            return f"{c}={fake.get(c[1:], 'false')}\nok"
+        other.append(c)
+        return "ok"
+    monkeypatch.setattr(esp32, "_command", cmd)
+    assert esp32.limit_switches_on() is False                     # off by default
+    r = client.get("/api/esp32/limit-switches").json()
+    assert r["on"] is False and r["live"] is False
+    r = client.post("/api/esp32/limit-switches", json={"on": True})
+    assert r.status_code == 200, r.text
+    assert all(fake[p] == "true" for p in esp32._HARD)
+    assert fake["/start/check_limits"] == "true"
+    assert other == ["$CD=config.yaml"]
+    assert esp32.limit_switches_on() is True
+    assert client.get("/api/esp32/limit-switches").json() == {"on": True, "live": True, "error": None}
+    client.post("/api/esp32/limit-switches", json={"on": False})
+    assert esp32.limit_switches_on() is False
+    assert fake["/axes/y/motor1/hard_limits"] == "false"
+
+
+def test_phone_remote_page_and_address(client):
+    r = client.get("/api/phone-remote")
+    assert r.status_code == 200 and all(u.endswith("/remote.html") for u in r.json()["urls"])
+    page = client.get("/remote.html")
+    assert page.status_code == 200 and "z_heartbeat" in page.text and '"stop"' in page.text
+
+
+def test_patch_switches():
+    from pathlib import Path
+    import yaml
+    text = (Path(__file__).resolve().parents[2] / "esp32-fluidnc" / "config.yaml").read_text()
+    d = yaml.safe_load(esp32.patch_switches(text, True))
+    assert d["axes"]["y"]["motor1"]["hard_limits"] is True and d["start"]["check_limits"] is True
+    d = yaml.safe_load(esp32.patch_switches(text, False))
+    assert d["axes"]["x"]["motor0"]["hard_limits"] is False and d["start"]["check_limits"] is False

@@ -33,6 +33,8 @@ async def env(monkeypatch):
     monkeypatch.setattr(config, "GRBL_UNRESPONSIVE_S", 0.4)
     monkeypatch.setattr(config, "JOG_SPEED_MM_MIN", 254.0)
     monkeypatch.setattr(config, "HOME_EACH_LIFT", True)
+    from app import esp32 as _esp32
+    monkeypatch.setattr(_esp32, "limit_switches_on", lambda: True)   # switches turned on (tablet setting)
     transport = HomingTransport(auto_ok=True, status_reply=idle_at(0, 0))
     transport.replies["$$"] = ["$10=1", "$13=0", "$110=5000.000"]
     state = AppState()
@@ -96,3 +98,12 @@ async def test_job_fails_when_homing_fails(env):
     await wait_for(lambda: job.state == "error", timeout=3.0)
     assert "Homing failed" in job.error
     assert "G1 X1" not in transport.sent_lines
+
+
+async def test_no_homing_when_switches_off(env, monkeypatch):
+    """Charlie, 2026-12-11: with the limit switches off, jobs do not home and
+    the origin is set by hand."""
+    from app import esp32 as _esp32
+    from app.api import http
+    monkeypatch.setattr(_esp32, "limit_switches_on", lambda: False)
+    assert http._home_each_lift() is False

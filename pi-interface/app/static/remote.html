@@ -1,0 +1,99 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no" />
+<title>Mud printer remote</title>
+<style>
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  html, body { margin: 0; height: 100%; font-family: -apple-system, Helvetica, Arial, sans-serif;
+    background: #1b1d21; color: #eee; user-select: none; -webkit-user-select: none; touch-action: manipulation; }
+  body { display: flex; flex-direction: column; gap: 12px; padding: 12px; }
+  #status { font-size: 15px; line-height: 1.4; background: #2a2d33; border-radius: 10px; padding: 10px 12px; }
+  #status b { color: #fff; }
+  .bad { color: #ff8a80; }
+  button { border: 0; border-radius: 14px; font-size: 26px; font-weight: 800; color: #fff; width: 100%; }
+  button:active, button.held { filter: brightness(1.35); }
+  #stop { background: #c62828; flex: 1.4; font-size: 40px; min-height: 110px; }
+  .row { display: flex; gap: 12px; }
+  #hold { background: #ef6c00; min-height: 70px; }
+  #resume { background: #2e7d32; min-height: 70px; }
+  .z { background: #455a8a; min-height: 110px; flex: 1; }
+  #notice { min-height: 20px; font-size: 14px; color: #ffd180; }
+  a { color: #90caf9; font-size: 14px; }
+  .foot { display: flex; justify-content: space-between; align-items: center; font-size: 12px; color: #999; }
+</style>
+</head>
+<body>
+  <div id="status">Connecting…</div>
+  <button id="stop">STOP</button>
+  <div class="row">
+    <button id="hold">HOLD</button>
+    <button id="resume">RESUME</button>
+  </div>
+  <div class="row" style="flex:1">
+    <button class="z" id="z-up" data-zdir="up">Z UP<br><small style="font-size:14px">hold</small></button>
+    <button class="z" id="z-down" data-zdir="down">Z DOWN<br><small style="font-size:14px">hold</small></button>
+  </div>
+  <div id="notice"></div>
+  <div class="foot">
+    <span>Phone remote. The tablet is the host. Use the physical STOP for emergencies.</span>
+    <a href="/">Full controls</a>
+  </div>
+<script>
+// Phone remote (Charlie, 2026-12-11): STOP, HOLD / RESUME and hold-to-move Z,
+// over the same WebSocket as the tablet page. Z is dead-man: it moves only
+// while heartbeats arrive, and the server releases it if this phone vanishes.
+(function () {
+  let ws = null, zTimer = null, zDir = null, maxHold = null;
+  const $ = (id) => document.getElementById(id);
+  const send = (m) => { if (ws && ws.readyState === 1) ws.send(JSON.stringify(m)); };
+
+  function connect() {
+    const proto = location.protocol === "https:" ? "wss" : "ws";
+    ws = new WebSocket(`${proto}://${location.host}/ws`);
+    ws.onmessage = (ev) => {
+      let m; try { m = JSON.parse(ev.data); } catch (e) { return; }
+      if (m.type === "state") show(m);
+      else if (m.type === "notice") { $("notice").textContent = m.message; setTimeout(() => { $("notice").textContent = ""; }, 6000); }
+    };
+    ws.onclose = () => { stopZ(); $("status").innerHTML = '<span class="bad">Not connected to the tablet. Retrying…</span>'; setTimeout(connect, 1500); };
+  }
+
+  function show(s) {
+    const job = s.job ? `${s.job.state}` : "no job";
+    const ctl = s.connected ? `<b>${s.grbl_state}</b>` : '<span class="bad">controller not connected</span>';
+    const rs = s.remote_stop && s.remote_stop.latched ? ' · <span class="bad">REMOTE STOP latched</span>' : "";
+    $("status").innerHTML = `Machine: ${ctl} · Job: <b>${job}</b>${rs}<br>X ${(+s.x_in || 0).toFixed(2)} in · Y ${(+s.y_in || 0).toFixed(2)} in`;
+  }
+
+  function startZ(dir) {
+    if (zDir) stopZ();
+    zDir = dir;
+    send({ type: "z_start", direction: dir });
+    zTimer = setInterval(() => send({ type: "z_heartbeat" }), 100);
+    maxHold = setTimeout(stopZ, 60000);
+  }
+  function stopZ() {
+    if (!zDir) return;
+    zDir = null;
+    clearInterval(zTimer); clearTimeout(maxHold);
+    document.querySelectorAll(".z").forEach((b) => b.classList.remove("held"));
+    send({ type: "z_stop" });
+  }
+
+  document.querySelectorAll(".z").forEach((b) => {
+    b.addEventListener("pointerdown", (e) => { e.preventDefault(); b.setPointerCapture(e.pointerId); b.classList.add("held"); startZ(b.dataset.zdir); });
+    ["pointerup", "pointercancel", "lostpointercapture", "pointerleave"].forEach((t) => b.addEventListener(t, stopZ));
+    b.addEventListener("contextmenu", (e) => e.preventDefault());
+  });
+  $("stop").addEventListener("pointerdown", (e) => { e.preventDefault(); stopZ(); send({ type: "stop" }); });
+  $("hold").addEventListener("click", () => send({ type: "hold" }));
+  $("resume").addEventListener("click", () => send({ type: "resume" }));
+  document.addEventListener("visibilitychange", () => { if (document.hidden) stopZ(); });
+  window.addEventListener("blur", stopZ);
+  connect();
+})();
+</script>
+</body>
+</html>

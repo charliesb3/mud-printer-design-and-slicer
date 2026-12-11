@@ -468,7 +468,7 @@ async def _start_job(lift_index: Optional[int] = None) -> Optional[str]:
     if _current_job.kind == "building":
         # A building job is in work coordinates from the print origin and
         # starts by returning there.
-        if (_state is None or not _state.setup.origin_set) and not config.HOME_EACH_LIFT:
+        if (_state is None or not _state.setup.origin_set) and not _home_each_lift():
             return "Set the print origin first (jog to it, then Set Origin)."
         origin_feed = _positioning_feed_in_min()
         if origin_feed is None:
@@ -505,7 +505,7 @@ async def _start_job(lift_index: Optional[int] = None) -> Optional[str]:
     # unsafe.
     hook = _on_layer_boundary_hook if _state and _state.z_mode != "manual" else None
     home = None
-    if config.HOME_EACH_LIFT and _current_job.kind == "building":
+    if _home_each_lift() and _current_job.kind == "building":
         home = lambda: _run_homing(_comm, _state)   # noqa: E731
     runner = JobRunner(_comm, _current_job, origin_feed_in_min=origin_feed,
                        on_layer_boundary=hook, start_lift_index=start_at,
@@ -728,7 +728,7 @@ def _confirm_reposition(lift) -> Optional[str]:
         if _state.setup.moving or (_jog_task and not _jog_task.done()):
             return "Wait until the machine has stopped moving."
         if (_current_job.kind == "building" and not _state.setup.origin_set
-                and not config.HOME_EACH_LIFT):
+                and not _home_each_lift()):
             return "The print origin is not established — Set Origin before continuing."
     return _current_job.confirm_reposition(lift)
 
@@ -830,8 +830,22 @@ async def _run_homing(comm, state) -> Optional[str]:
     return None
 
 
+def _home_each_lift() -> bool:
+    """Home & square before every lift: only on FluidNC, and only with the
+    limit switches turned on in the tablet's ESP32 settings."""
+    if not config.HOME_EACH_LIFT:
+        return False
+    from .. import esp32 as _esp32
+    return _esp32.limit_switches_on()
+
+
 async def _home() -> Optional[str]:
     """Operator Home button (not while a job runs)."""
+    if config.CONTROLLER_LINK == "tcp":
+        from .. import esp32 as _esp32
+        if not _esp32.limit_switches_on():
+            return ("The limit switches are turned off (ESP32 settings), so the machine cannot home. "
+                    "Jog to the origin and press Set origin here, or turn the switches on.")
     if _latched():
         return _latched()
     if _state is None or _comm is None or not _state.connected:

@@ -67,7 +67,6 @@
     const src = r.saved || l;
     if (src.x_in != null && !$("lim-x").value) $("lim-x").value = src.x_in;
     if (src.y_in != null && !$("lim-y").value) $("lim-y").value = src.y_in;
-    if (src.hard != null) $("lim-hard").checked = !!src.hard;
     if (src.soft != null) $("lim-soft").checked = !!src.soft;
   }
   async function readLimits() {
@@ -85,15 +84,35 @@
   $("lim-y-here").addEventListener("click", () => useCurrent("y"));
   wire("lim-read", async () => { await readLimits(); return ""; });
   wire("lim-save", async () => {
-    if (!$("lim-hard").checked &&
-        !window.confirm("Turn the limit switches OFF? The machine will not stop at the ends of the frame.")) return "";
     const r = await call("/api/esp32/limits", { x_in: $("lim-x").value, y_in: $("lim-y").value,
-      hard: $("lim-hard").checked, soft: $("lim-soft").checked });
+      soft: $("lim-soft").checked });
     await readLimits();
     return r.message;
   });
 
+  // ---- limit switches (off by default; Charlie turns them on)
+  async function readSwitches() {
+    try {
+      const r = await call("/api/esp32/limit-switches");
+      $("sw-state").textContent = r.on ? "ON (homes before every lift)" : "OFF (set the origin by hand)";
+      $("sw-live").textContent = r.error ? r.error : (r.live == null ? "—" : (r.live ? "switches on" : "switches off"));
+    } catch (e) { $("sw-live").textContent = e.message; }
+  }
+  wire("sw-on", async () => { const r = await call("/api/esp32/limit-switches", { on: true }); await readSwitches(); return r.message; },
+       "Turn the limit switches ON? Only do this once all three are wired and tested by hand.");
+  wire("sw-off", async () => { const r = await call("/api/esp32/limit-switches", { on: false }); await readSwitches(); return r.message; },
+       "Turn the limit switches OFF? The machine will not stop at the ends of the frame and cannot home.");
+  async function readPhone() {
+    try {
+      const r = await call("/api/phone-remote");
+      $("phone-url").textContent = r.urls.length ? r.urls.join("  or  ") : "Not on a Wi-Fi network.";
+    } catch (e) { /* ignore */ }
+  }
+
   refresh();
+  setTimeout(readSwitches, 1200);
+  setTimeout(readPhone, 1000);
+  setInterval(readPhone, 30000);
   setTimeout(readLimits, 1500);
   setInterval(refresh, 3000);
 })();
