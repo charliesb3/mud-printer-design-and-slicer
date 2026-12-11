@@ -59,6 +59,7 @@ public class MainActivity extends AppCompatActivity {
         web = new WebView(this);
         web.getSettings().setJavaScriptEnabled(true);
         web.getSettings().setDomStorageEnabled(true);
+        web.clearCache(true);   // never show an older page after an app update (2026-12-11)
         // needed for the page's confirm() / alert() dialogs to appear at all
         web.setWebChromeClient(new android.webkit.WebChromeClient());
         web.setWebViewClient(new WebViewClient() {

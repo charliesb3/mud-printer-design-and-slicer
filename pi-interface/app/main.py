@@ -169,6 +169,16 @@ async def _broadcast_loop() -> None:
 # Routes                                                               #
 # ------------------------------------------------------------------ #
 
+@app.middleware("http")
+async def _no_stale_pages(request, call_next):
+    """The tablet's WebView kept old CSS after app updates (2026-12-11):
+    make every page, script and style revalidate each time."""
+    response = await call_next(request)
+    if not request.url.path.startswith(("/api/", "/ws")):
+        response.headers["Cache-Control"] = "no-cache"
+    return response
+
+
 app.include_router(http_module.router)
 app.include_router(esp32_module.router)
 
