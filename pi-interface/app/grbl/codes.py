@@ -16,6 +16,15 @@ ALARMS = {
     8: "Homing fail: could not clear the limit switch when pulling off.",
     9: "Homing fail: could not find the limit switch within the search distance.",
     10: "Homing fail: could not find the second limit switch (dual axis).",
+    # FluidNC (ESP32) adds these (2026-12-11)
+    11: "A limit switch or control input was already active at startup (a switch reads OPEN: pressed or a broken wire).",
+    12: "Homing fail: ambiguous switch (a limit switch was already active when homing started).",
+    13: "Hard stop.",
+    14: "Not homed: this controller requires homing before moving.",
+    15: "Controller is starting up (init).",
+    16: "I/O expander reset.",
+    17: "G-code error during a job.",
+    18: "Limit switch hit while probing.",
 }
 
 ERRORS = {

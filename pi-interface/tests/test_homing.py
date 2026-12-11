@@ -125,3 +125,29 @@ async def test_no_homing_when_switches_off(env, monkeypatch):
     from app.api import http
     monkeypatch.setattr(_esp32, "limit_switches_on", lambda: False)
     assert http._home_each_lift() is False
+
+
+async def test_unlock_sends_dollar_x(env):
+    """Alarm badge → Clear alarm (Unlock) sends $X (Charlie, 2026-12-11)."""
+    comm, transport, state = env
+    await msg({"type": "unlock"})
+    assert "$X" in transport.sent_lines
+
+
+async def test_jog_refusal_says_why_in_alarm(env):
+    comm, transport, state = env
+    state.grbl_state = "Alarm"
+    ws = await msg({"type": "jog_start", "axis": "X", "direction": 1})
+    assert any("Unlock" in m.get("message", "") for m in ws.sent)
+
+
+def test_alarm_info():
+    from app.state import AppState as MachineState
+    s = MachineState()
+    s.grbl_state = "Idle"
+    assert s.alarm_info() is None
+    s.note_alarm("ALARM:9")
+    assert "search distance" in s.alarm_info()["detail"]
+    s2 = MachineState()
+    s2.grbl_state = "Alarm"
+    assert s2.alarm_info()["code"] is None

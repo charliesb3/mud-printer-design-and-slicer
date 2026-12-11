@@ -144,11 +144,12 @@ function handleState(s) {
   const grblState = document.getElementById("grbl-state");
   const rawState = s.grbl_state || "Disconnected";
   const baseState = rawState.split(":")[0].toLowerCase();
-  grblState.textContent = rawState;
+  grblState.textContent = baseState === "alarm" ? rawState + " ⓘ" : rawState;
   grblState.className = "state-badge state-" + (
     ["idle", "run", "jog", "hold", "alarm", "disconnected"].includes(baseState)
       ? baseState : "other"
   );
+  renderAlarm(s);
 
   // Position + feed rate. ALWAYS display MPos in inches (converted
   // server-side if GRBL reports mm). The status bar label is "in" so
@@ -2297,3 +2298,24 @@ document.addEventListener("DOMContentLoaded", () => {
     if (e.target.closest && e.target.closest("button")) e.preventDefault();
   });
 })();
+
+
+// ---------------------------------------------------------------------------
+// Alarm details: tap the Alarm badge to see what it is and clear it
+// (Charlie, 2026-12-11).
+let alarmBoxOpen = false;
+function renderAlarm(s) {
+  const box = document.getElementById("alarm-box");
+  const a = s && s.alarm;
+  if (!a) { box.hidden = true; alarmBoxOpen = false; return; }
+  document.getElementById("alarm-line").textContent = a.line + (a.code != null ? "" : "");
+  document.getElementById("alarm-detail").textContent = a.detail || "";
+  box.hidden = !alarmBoxOpen;
+}
+document.getElementById("grbl-state").addEventListener("click", () => {
+  if (!(lastState && lastState.alarm)) return;
+  alarmBoxOpen = !alarmBoxOpen;
+  renderAlarm(lastState);
+});
+document.getElementById("alarm-close").addEventListener("click", () => { alarmBoxOpen = false; renderAlarm(lastState); });
+document.getElementById("alarm-unlock").addEventListener("click", () => send({ type: "unlock" }));

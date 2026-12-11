@@ -185,6 +185,7 @@ class AppState:
         # triggered pins, planner/RX buffer, work offset, line number.
         self.overrides: Optional[tuple] = None
         self.pins: str = ""
+        self.last_alarm: Optional[dict] = None   # the ALARM:n behind the current Alarm state
         self.buffer: Optional[tuple] = None
         self.wco: Optional[tuple] = None
         self.line_number: Optional[int] = None
@@ -270,13 +271,30 @@ class AppState:
         self.line_number = report.line_number
         if state.lower().startswith("alarm"):
             self.setup.invalidate("GRBL alarm (machine position may be lost)")
+        else:
+            self.last_alarm = None              # cleared (Unlock / reset)
 
     def note_alarm(self, line: str) -> None:
         """An `ALARM:n` message from GRBL."""
         self.grbl_state = line
         self.setup.invalidate(f"GRBL {line} (machine position may be lost)")
         code = _code(line)
+        self.last_alarm = {"line": line, "code": code,
+                           "detail": describe_alarm(code) if code is not None else "", "t": time.time()}
         self.add_event("alarm", line, describe_alarm(code) if code is not None else "")
+
+    def alarm_info(self) -> Optional[dict]:
+        """What the operator sees when tapping the Alarm badge (2026-12-11)."""
+        if not str(self.grbl_state or "").lower().startswith("alarm"):
+            return None
+        if self.last_alarm:
+            return dict(self.last_alarm)
+        code = _code(str(self.grbl_state))
+        if code is not None:
+            return {"line": self.grbl_state, "code": code, "detail": describe_alarm(code)}
+        return {"line": "Alarm", "code": None,
+                "detail": "The controller is in alarm but its alarm number wasn't received (it was raised "
+                          "before this app connected, e.g. after a reset, a crash or failed homing)."}
 
     def add_event(self, kind: str, text: str, detail: str = "") -> None:
         """Diagnostics history: alarms, errors, resets, GRBL messages."""
@@ -408,6 +426,7 @@ class AppState:
             "type": "state",
             "connected": self.connected,
             "grbl_state": self.grbl_state,
+            "alarm": self.alarm_info(),
             # Legacy fields kept for existing callers / tests; raw mm (as GRBL
             # reports) with the units reported alongside in `grbl.report_units`.
             "x": round(self.mpos_x, 3),

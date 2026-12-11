@@ -1163,3 +1163,15 @@ html.touch .ts-thumb.disabled { opacity: 0.2; cursor: default; }
 
 /* Long press on the tablet must not start a selection / callout (2026-12-11). */
 button { -webkit-touch-callout: none; -webkit-user-select: none; user-select: none; touch-action: manipulation; }
+
+/* Alarm badge is tappable; details + Unlock (2026-12-11) */
+.state-alarm { cursor: pointer; text-decoration: underline dotted; }
+#alarm-box { background: #450a0a; color: #fecaca; border: 1px solid var(--red); border-radius: 8px;
+  margin: 8px 12px; padding: 12px 14px; }
+#alarm-box[hidden] { display: none; }
+#alarm-box .alarm-head { display: flex; justify-content: space-between; align-items: center; font-size: 18px; }
+#alarm-box p { margin: 8px 0; }
+#alarm-box .alarm-hint { font-size: 14px; opacity: .85; }
+#alarm-box .alarm-x { background: none; border: none; color: inherit; font-size: 20px; padding: 4px 10px; }
+#alarm-box .alarm-unlock { width: 100%; min-height: 52px; font-size: 18px; font-weight: 600;
+  background: var(--red); color: #fff; border: none; border-radius: 6px; }

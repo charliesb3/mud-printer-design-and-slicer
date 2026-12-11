@@ -262,10 +262,16 @@ async def _jog_loop(axis: str, direction: int) -> None:
             # Cancellation during the $J= write — finally still sends 0x85.
             raise
         except Exception as exc:
-            log.debug("Jog $J= send exception: %s", exc)
+            log.warning("Jog $J= send exception: %s", exc)
+            if _state:
+                _state.setup.note = f"Jog failed: could not send to the controller ({exc})."
+                await broadcast_state()
             return
         if result.startswith("error:"):
             log.warning("Jog $J= rejected by GRBL: %s", result)
+            if _state:
+                _state.setup.note = f"Jog refused by the controller ({result.strip()}). If it shows Alarm, tap Unlock."
+                await broadcast_state()
             return
 
         # Jog is running in GRBL. Monitor heartbeat only — no more writes.
@@ -363,23 +369,32 @@ async def _start_jog(axis: str, direction: int) -> Optional[str]:
         return _latched()
     if config.JOG_SPEED_MM_MIN is None:
         log.warning("Jog requested but JOG_SPEED_MM_MIN is not configured")
-        return
+        return "Can't jog: no jog speed is set in this app."
     if _current_jog_speed_mm_min() == 0:
         log.warning("Jog requested but current jog speed is zero")
-        return
+        return "Can't jog: the jog speed is zero."
 
+    # 2026-12-11: every refusal now says why (they used to be silent).
+    if _state and not _state.connected:
+        return "Can't jog: the ESP32 is not connected."
     if _state and _state.grbl_state not in ("Idle", "Jog"):
-        log.debug("Jog rejected: GRBL state is %s", _state.grbl_state)
-        return
+        log.info("Jog rejected: controller state is %s", _state.grbl_state)
+        st = str(_state.grbl_state or "unknown")
+        if st.startswith("Alarm"):
+            return (f"Can't jog: the controller is in {st} (after a crash, STOP, limit or failed homing). "
+                    "Tap Unlock, then jog.")
+        if st.startswith("Hold") or st.startswith("Door"):
+            return f"Can't jog: the controller is paused ({st}). Tap Resume or STOP first."
+        return f"Can't jog while the controller is {st}. Wait for Idle."
 
     # A job owns the machine while running or held. While it AWAITS a frame
     # reposition the operator may jog (and re-zero) before confirming.
     if _current_job and _current_job.state in ("running", "held"):
-        log.debug("Jog rejected: job is %s", _current_job.state)
-        return
+        log.info("Jog rejected: job is %s", _current_job.state)
+        return f"Can't jog: a job is {_current_job.state}. Stop it first."
     if _state and _state.setup.moving:
-        log.debug("Jog rejected: positioning move in progress")
-        return
+        log.info("Jog rejected: positioning move in progress (%s)", _state.setup.moving)
+        return f"Can't jog: a {_state.setup.moving} move is still in progress. Tap STOP to cancel it."
 
     # Cancel any previous jog task — and make sure the previous button hold
     # has been fully released before this new deliberate press starts anything.
@@ -1823,6 +1838,31 @@ async def _handle_message(data: dict, ws: WebSocket) -> None:
                 log.debug("Console: %s → %s", command, result)
             except Exception as exc:
                 log.debug("Console error: %s", exc)
+    elif msg_type == "unlock":
+        # Clear an alarm ($X) from the Alarm badge (Charlie, 2026-12-11).
+        if _current_job and _current_job.is_active:
+            await _notify(ws, "Can't unlock while a job is active.")
+            return
+        if _latched():
+            await _notify(ws, _latched())
+            return
+        if not (_comm and _state and _state.connected):
+            await _notify(ws, "Can't unlock: the controller is not connected.")
+            return
+        try:
+            result = await _comm.send_command("$X", timeout=3.0)
+        except Exception as exc:
+            await _notify(ws, f"Unlock failed: {exc}")
+            return
+        log.info("Unlock ($X) → %s", result)
+        _state.add_event("unlock", "$X (Unlock)", result.strip())
+        if result.startswith("error:"):
+            await _notify(ws, f"The controller refused Unlock ({result.strip()}). A limit switch or STOP input "
+                              "may still be active: check the switch tiles, or turn limit switches off.")
+        else:
+            await _notify(ws, "Alarm cleared. Machine position may be off: set the origin or home again "
+                              "before printing.", "info")
+        await broadcast_state()
     else:
         log.debug("Unknown WS message type: %s", msg_type)
 
