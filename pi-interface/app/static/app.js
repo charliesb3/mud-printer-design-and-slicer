@@ -2264,3 +2264,36 @@ document.addEventListener("DOMContentLoaded", () => {
   // Start WebSocket
   connectWS();
 });
+
+// ---------------------------------------------------------------------------
+// Long press = tap (Charlie, 2026-12-11). On the tablet, holding a button a
+// little too long makes Android cancel the click (it starts a long-press /
+// selection gesture instead), so the button lights up but nothing happens.
+// For ordinary tap buttons, a press of any length that is released on the
+// same button now counts as a tap. Hold-to-move / hold-to-confirm buttons
+// (they mark themselves "pressing" / "holding" / "held" on pointerdown) are
+// left alone.
+(function longPressIsTap() {
+  let down = null;
+  document.addEventListener("pointerdown", (e) => {
+    const b = e.target.closest && e.target.closest("button");
+    down = null;
+    if (!b || b.disabled) return;
+    if (b.classList.contains("pressing") || b.classList.contains("holding") || b.classList.contains("held")) return;
+    const d = { b, clicked: false };
+    down = d;
+    b.addEventListener("click", () => { d.clicked = true; }, { once: true, capture: true });
+  });
+  document.addEventListener("pointerup", (e) => {
+    const d = down;
+    down = null;
+    if (!d) return;
+    const el = document.elementFromPoint(e.clientX, e.clientY);
+    if (!el || !d.b.contains(el) || d.b.disabled) return;
+    // give the browser's own click a moment; fire one only if it never came
+    setTimeout(() => { if (!d.clicked) d.b.click(); }, 80);
+  });
+  document.addEventListener("contextmenu", (e) => {
+    if (e.target.closest && e.target.closest("button")) e.preventDefault();
+  });
+})();

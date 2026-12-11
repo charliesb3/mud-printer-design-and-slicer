@@ -1160,3 +1160,6 @@ html.touch .ts-thumb.disabled { opacity: 0.2; cursor: default; }
 .sw-chip.ok { border-color: #1e9e3a; background: #12351d; }
 .sw-chip.open { border-color: #d62728; background: #4a1414; }
 .sw-diag[hidden] { display: none; }
+
+/* Long press on the tablet must not start a selection / callout (2026-12-11). */
+button { -webkit-touch-callout: none; -webkit-user-select: none; user-select: none; touch-action: manipulation; }
