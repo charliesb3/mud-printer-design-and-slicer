@@ -576,6 +576,19 @@ async def _stop_job() -> None:
 
     await _stop_jog()
 
+    # Homing ignores feed hold: only a reset stops it (2026-12-11 trial, the
+    # machine ran on through STOP while homing). Reset at once; the ESP32
+    # then wants homing again, which is right after an aborted home.
+    homing = bool(_state and (_state.setup.moving == "home" or str(_state.grbl_state).startswith("Home")))
+    if homing and _comm:
+        try:
+            await _comm.send_realtime(b"\x18")
+            log.warning("STOP during homing: soft reset sent")
+            if _state:
+                _state.add_event("stop", "STOP during homing: controller reset (home again before printing)")
+        except Exception:
+            log.exception("STOP: reset during homing failed")
+
     if _comm:
         try:
             await _comm.send_realtime(b"\x85")       # idempotent jog cancel
@@ -603,7 +616,7 @@ async def _stop_job() -> None:
     # the WS handler returns immediately; the operator sees "stopped"
     # right away and the GRBL state transitions Hold:0 -> Idle -> Idle
     # (post-reset) over the next few seconds.
-    if _comm:
+    if _comm and not homing:                   # after a homing reset there is nothing to finalize
         try:
             asyncio.create_task(_finalize_stop_after_decel(), name="stop-finalize")
         except RuntimeError:                           # no loop (test teardown)
@@ -858,11 +871,44 @@ async def _home() -> Optional[str]:
         return "Release the jog button first."
     if not (_state.grbl_state == "Idle" or _state.grbl_state.startswith("Alarm")):
         return f"The controller must be Idle or in Alarm to home (it is {_state.grbl_state})."
+    if config.CONTROLLER_LINK == "tcp":
+        # 2026-12-11 trial: refuse to home if any switch already reads open
+        # (pressed, unplugged or broken wire): homing would drive past it.
+        from .. import esp32 as _esp32
+        try:
+            sw = (await _esp32.esp32_switch_states()).get("switches")
+        except Exception:
+            sw = None
+        if sw:
+            bad = [n for n, k in (("X", "x"), ("Y1", "y1"), ("Y2", "y2")) if sw.get(k)]
+            if bad:
+                return (f"Not homing: the {', '.join(bad)} limit switch reads OPEN (pressed, unplugged or a "
+                        f"broken wire). Check it in ESP32 settings > Limit switches; every switch must read closed.")
+    # 2026-12-11 trial: homing used to run INSIDE the WebSocket handler, so a
+    # STOP from the same tablet was not even read until homing ended. Run it
+    # as a background task (like Prime / Outline) so STOP is handled at once.
+    global _position_task
     _state.setup.moving = "home"
+    _position_task = asyncio.create_task(_home_task(), name="home")
+    return None
+
+
+async def _home_task() -> None:
+    assert _state is not None and _comm is not None
     try:
-        return await _run_homing(_comm, _state)
+        refusal = await _run_homing(_comm, _state)
+        if refusal:
+            _state.setup.note = refusal
+            _state.add_event("home", "Homing failed", refusal)
+            log.warning("Homing failed: %s", refusal)
+    except asyncio.CancelledError:
+        raise
     finally:
         _state.setup.moving = None
+        try:
+            await broadcast_state()
+        except Exception:
+            pass
 
 
 async def _set_prime() -> Optional[str]:
@@ -1095,6 +1141,9 @@ async def remote_stop(cause: str) -> None:
         actions.append("Z stopped (PWM 0)")
     jogging = bool(_jog_task and not _jog_task.done())
     if _comm and _state.connected:
+        if _state.setup.moving == "home" or str(_state.grbl_state).startswith("Home"):
+            await _comm.send_realtime(b"\x18")   # homing ignores feed hold; only a reset stops it
+            actions.append("homing aborted (controller reset; home again)")
         await _comm.send_realtime(b"\x85")       # jog cancel (ignored unless jogging)
         await _comm.send_realtime(b"!")          # feed hold: decelerate, keep the planner / position
         actions.append("GRBL feed hold sent (X/Y decelerate to a stop; position kept)")

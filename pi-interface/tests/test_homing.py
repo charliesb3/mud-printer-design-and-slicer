@@ -59,6 +59,7 @@ async def test_home_button_sets_origin(env):
     assert not state.setup.origin_set
     ws = await msg({"type": "home"})
     assert ws.sent == []
+    await http_module._position_task          # homing runs in the background (STOP stays live)
     assert "$H" in transport.sent_lines
     assert "G10 L2 P1 X0 Y0" in transport.sent_lines
     assert state.setup.origin_set and state.setup.origin_mpos == (0.0, 0.0)
@@ -68,9 +69,26 @@ async def test_home_button_sets_origin(env):
 async def test_home_error_reported(env):
     comm, transport, state = env
     transport.fail_home = True
-    ws = await msg({"type": "home"})
-    assert any("Homing failed" in m.get("message", "") for m in ws.sent)
+    await msg({"type": "home"})
+    await http_module._position_task
+    assert "Homing failed" in (state.setup.note or "")
     assert not state.setup.origin_set
+
+
+async def test_stop_during_homing_resets(env):
+    """2026-12-11 trial: STOP must abort homing at once with a reset."""
+    comm, transport, state = env
+    sent = []
+    orig = comm.send_realtime
+
+    async def spy(b):
+        sent.append(b)
+        return await orig(b)
+    comm.send_realtime = spy
+    state.setup.moving = "home"
+    await http_module._stop_job()
+    assert sent[0] == b"\x18"
+    state.setup.moving = None
 
 
 async def test_job_homes_before_each_lift(env):

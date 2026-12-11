@@ -2397,3 +2397,11 @@ PrintPlan lifts with an operator-confirmed frame reposition between lifts.
 
 Milestone 1 software implementation complete on Mac.
 Physical machine testing pending.
+
+## 2026-12-11 — first Home & square trial failed (fixed in app)
+- X ran into its switch and kept going; tablet STOP did nothing; Charlie used the big kill switch. After, tiles read X closed / Y2 open.
+- STOP cause 1: the tablet's "home" message was awaited inside the per-socket message loop, so the STOP message behind it was never read. Fix: homing now runs as a background task (`_home_task`).
+- STOP cause 2: FluidNC ignores feed hold (`!`) while homing; only a soft reset (0x18) aborts it. Fix: STOP and phone STOP send 0x18 when homing.
+- New guard: Home & square refuses to start if any switch reads OPEN on the live check.
+- X overrun: Proposed cause is X and Y2 signal wires swapped at the ESP (X on D4, Y2 on D13). Unconfirmed — needs the hand test (press each switch alone, watch the tile). Also meter-check the X switch for crash damage.
+- Suggestion (not applied): drop homing seek from 1000 to ~400 mm/min for the next trials.
