@@ -18,6 +18,11 @@ def run(data_dir: str, fluidnc_host: str, port: int = 8000) -> None:
     os.environ.setdefault("HARDWARE_BACKEND", "fluidnc")
     os.environ["FLUIDNC_HOST"] = fluidnc_host
     os.environ.setdefault("JOBS_DIR", os.path.join(data_dir, "jobs"))
+    # Jog speeds (same as the Pi's .env.firstmotion). The tablet has no .env,
+    # so jogging was disabled on the tablet until 2026-12-11 (Charlie: must be
+    # able to jog before homing). Default 76 mm/min (0.05 in/s), max 3048.
+    os.environ.setdefault("JOG_SPEED_MM_MIN", "76")
+    os.environ.setdefault("JOG_SPEED_MAX_MM_MIN", "3048")
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(name)s %(levelname)s %(message)s")
 
     import uvicorn

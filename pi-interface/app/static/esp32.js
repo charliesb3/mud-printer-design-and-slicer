@@ -125,7 +125,7 @@
         "Green = closed (ready). Red = open: pressed, or a broken wire or loose connection. Display only; the ESP32 does the stopping.";
     } catch (e) { /* ignore */ }
   }
-  setInterval(readSwitchStates, 1000);
+  setInterval(readSwitchStates, 300);   // display only; the ESP32 itself checks the pins every few ms
 
   async function readPhone() {
     try {
