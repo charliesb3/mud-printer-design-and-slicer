@@ -113,14 +113,22 @@
       const sw = r.switches;
       for (const k of ["x", "y1", "y2"]) {
         const el = $("sw-" + k);
-        el.classList.remove("ok", "open");
+        el.classList.remove("ok", "open", "unknown");
         if (!sw) { el.querySelector("span").textContent = "—"; continue; }
+        if (r.merged_y && k !== "x") {
+          // old firmware can't tell Y1 from Y2: don't pretend it can
+          el.classList.add(sw[k] ? "open" : "ok", "unknown");
+          el.querySelector("span").textContent = sw[k] ? "Y1 or Y2 OPEN" : "closed";
+          continue;
+        }
+        el.classList.remove("unknown");
         el.classList.add(sw[k] ? "open" : "ok");
         el.querySelector("span").textContent = sw[k] ? "OPEN" : "closed";
       }
+      $("sw-diag-note").classList.toggle("sw-diag-warn", !!(r.merged_y || r.mismatch));
       $("sw-diag-note").textContent = r.error ? r.error :
         (r.mismatch ? "WARNING: " + r.mismatch + " " : "") +
-        (r.merged_y ? "Old ESP32 firmware: Y1 and Y2 are shown together (if either is open, both show OPEN). Install the newest firmware to see each switch. " : "") +
+        (r.merged_y ? "The ESP32 still has old firmware, so Y1 and Y2 can't be told apart. Tap "Update ESP32 firmware" (not settings) above to see each Y switch on its own. " : "") +
         (r.source === "controller" ? "Older ESP32 firmware: this is the controller's view, not a direct pin reading. Install the newest firmware. " : "") +
         "Green = closed (ready). Red = open: pressed, or a broken wire or loose connection. Display only; the ESP32 does the stopping.";
     } catch (e) { /* ignore */ }

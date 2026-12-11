@@ -1856,12 +1856,33 @@ async def _handle_message(data: dict, ws: WebSocket) -> None:
             return
         log.info("Unlock ($X) → %s", result)
         _state.add_event("unlock", "$X (Unlock)", result.strip())
-        if result.startswith("error:"):
-            await _notify(ws, f"The controller refused Unlock ({result.strip()}). A limit switch or STOP input "
-                              "may still be active: check the switch tiles, or turn limit switches off.")
+        # Don't claim success: wait for a status report that shows the real state
+        # (2026-12-11: "cleared" was shown while the controller stayed in Alarm).
+        seq = _state.status_seq
+        for _ in range(20):
+            await asyncio.sleep(0.1)
+            if _state.status_seq >= seq + 2:
+                break
+        still = str(_state.grbl_state or "").lower().startswith("alarm")
+        if result.startswith("error:") or still:
+            why = ""
+            try:
+                from .. import esp32 as _esp32
+                if _esp32.limit_switches_on():
+                    sw = (await _esp32.esp32_switch_states()).get("switches") or {}
+                    bad = [n for n, k in (("X", "x"), ("Y1", "y1"), ("Y2", "y2")) if sw.get(k)]
+                    if bad:
+                        why = (f" The {', '.join(bad)} limit switch reads OPEN, so the controller goes straight "
+                               "back into alarm. Turn limit switches off, jog off the switch (or fix it), "
+                               "then turn them on again.")
+            except Exception:
+                pass
+            info = _state.alarm_info() or {}
+            await _notify(ws, f"Still in alarm ({info.get('line') or result.strip()}): "
+                              f"{info.get('detail') or 'the controller did not unlock'}.{why}")
         else:
-            await _notify(ws, "Alarm cleared. Machine position may be off: set the origin or home again "
-                              "before printing.", "info")
+            await _notify(ws, "Alarm cleared, now Idle. Machine position may be off: set the origin or home "
+                              "again before printing.", "info")
         await broadcast_state()
     else:
         log.debug("Unknown WS message type: %s", msg_type)

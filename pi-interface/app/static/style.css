@@ -1166,12 +1166,17 @@ button { -webkit-touch-callout: none; -webkit-user-select: none; user-select: no
 
 /* Alarm badge is tappable; details + Unlock (2026-12-11) */
 .state-alarm { cursor: pointer; text-decoration: underline dotted; }
-#alarm-box { background: #450a0a; color: #fecaca; border: 1px solid var(--red); border-radius: 8px;
-  margin: 8px 12px; padding: 12px 14px; }
+#alarm-box { background: #450a0a; color: #fecaca; border: 2px solid var(--red); border-radius: 10px;
+  padding: 14px 16px; position: fixed; top: 64px; left: 50%; transform: translateX(-50%);
+  width: min(560px, 92vw); max-height: 80vh; overflow: auto; z-index: 2000; box-shadow: 0 8px 30px rgba(0,0,0,.6); }
 #alarm-box[hidden] { display: none; }
 #alarm-box .alarm-head { display: flex; justify-content: space-between; align-items: center; font-size: 18px; }
 #alarm-box p { margin: 8px 0; }
 #alarm-box .alarm-hint { font-size: 14px; opacity: .85; }
-#alarm-box .alarm-x { background: none; border: none; color: inherit; font-size: 20px; padding: 4px 10px; }
+#alarm-box .alarm-x { background: none; border: 1px solid currentColor; border-radius: 6px; color: inherit;
+  font-size: 22px; min-width: 48px; min-height: 44px; }
 #alarm-box .alarm-unlock { width: 100%; min-height: 52px; font-size: 18px; font-weight: 600;
   background: var(--red); color: #fff; border: none; border-radius: 6px; }
+
+.sw-chip.unknown { opacity: .6; border-style: dashed; }
+.sw-diag-warn { color: var(--red); font-weight: 600; }
