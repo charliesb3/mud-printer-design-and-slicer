@@ -1860,6 +1860,17 @@ async def _handle_message(data: dict, ws: WebSocket) -> None:
             await _notify(ws, "Can't unlock: the controller is not connected.")
             return
         try:
+            # A hard-limit alarm (ALARM:1) puts FluidNC in a "critical" state that
+            # $X can't clear (it just answers ok); only a reset does. So reset
+            # first when the machine is standing still, then unlock (2026-12-11).
+            if str(_state.grbl_state or "").lower().startswith("alarm"):
+                seq0 = _state.status_seq
+                _state.last_alarm = None
+                await _comm.send_realtime(b"\x18")
+                for _ in range(30):
+                    await asyncio.sleep(0.1)
+                    if _state.status_seq >= seq0 + 2:
+                        break
             result = await _comm.send_command("$X", timeout=3.0)
         except Exception as exc:
             await _notify(ws, f"Unlock failed: {exc}")
@@ -1922,6 +1933,8 @@ async def _handle_message(data: dict, ws: WebSocket) -> None:
             await _notify(ws, f"Can't restart the controller while it is {st}. Tap STOP first.")
             return
         if _comm:
+            if _state:
+                _state.last_alarm = None      # don't keep showing the alarm from before the restart
             await _comm.send_realtime(b"\x18")
             log.info("Controller restart (0x18) from the alarm box")
             if _state:
