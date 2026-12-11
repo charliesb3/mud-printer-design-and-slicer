@@ -119,7 +119,9 @@
         el.querySelector("span").textContent = sw[k] ? "OPEN" : "closed";
       }
       $("sw-diag-note").textContent = r.error ? r.error :
-        (r.merged_y ? "This ESP32 firmware reports Y1 and Y2 together: install the newest firmware to see them separately. " : "") +
+        (r.mismatch ? "WARNING: " + r.mismatch + " " : "") +
+        (r.merged_y ? "Old ESP32 firmware: Y1 and Y2 are shown together (if either is open, both show OPEN). Install the newest firmware to see each switch. " : "") +
+        (r.source === "controller" ? "Older ESP32 firmware: this is the controller's view, not a direct pin reading. Install the newest firmware. " : "") +
         "Green = closed (ready). Red = open: pressed, or a broken wire or loose connection. Display only; the ESP32 does the stopping.";
     } catch (e) { /* ignore */ }
   }

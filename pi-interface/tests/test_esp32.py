@@ -163,3 +163,17 @@ def test_switch_states(client, monkeypatch):
                         "[MSG:INFO: MUDLIM:X=0|Y1=1|Y2=0]\nok" if c == "$Mud/Limits" else "ok")
     r = client.get("/api/esp32/switch-states").json()
     assert r["switches"] == {"x": False, "y1": True, "y2": False} and r["error"] is None
+
+
+def test_switch_states_pins_and_controller(client, monkeypatch):
+    monkeypatch.setattr(esp32, "_command", lambda c, host=None, timeout=5.0:
+                        "[MSG:INFO: MUDLIM:X=1|Y1=0|Y2=0|CX=0|CY1=0|CY2=0]\nok")
+    r = client.get("/api/esp32/switch-states").json()
+    assert r["switches"] == {"x": True, "y1": False, "y2": False}
+    assert r["source"] == "pins" and "X" in r["mismatch"] and "Y1" not in r["mismatch"]
+
+
+def test_switch_states_fallback_is_labelled(client, monkeypatch):
+    monkeypatch.setattr(esp32, "_command", lambda c, host=None, timeout=5.0: "error:2\nok")
+    r = client.get("/api/esp32/switch-states").json()
+    assert r["merged_y"] and r["source"] == "status"

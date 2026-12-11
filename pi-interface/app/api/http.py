@@ -876,9 +876,12 @@ async def _home() -> Optional[str]:
         # (pressed, unplugged or broken wire): homing would drive past it.
         from .. import esp32 as _esp32
         try:
-            sw = (await _esp32.esp32_switch_states()).get("switches")
+            check = await _esp32.esp32_switch_states()
         except Exception:
-            sw = None
+            check = {}
+        sw = check.get("switches")
+        if check.get("mismatch"):
+            return "Not homing: " + check["mismatch"]
         if sw:
             bad = [n for n, k in (("X", "x"), ("Y1", "y1"), ("Y2", "y2")) if sw.get(k)]
             if bad:

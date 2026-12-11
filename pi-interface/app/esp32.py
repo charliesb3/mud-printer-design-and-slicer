@@ -414,6 +414,18 @@ def _parse_switch_states(reply: str) -> Optional[dict]:
     return {"x": m.group(1) == "1", "y1": m.group(2) == "1", "y2": m.group(3) == "1"}
 
 
+def _parse_controller_view(reply: str) -> Optional[dict]:
+    """Firmware from 2026-12-11 (2nd build) adds what FluidNC itself believes
+    (CX/CY1/CY2) next to the live pin levels (X/Y1/Y2)."""
+    m = re.search(r"CX=([01])\|CY1=([01])\|CY2=([01])", reply)
+    if not m:
+        return None
+    return {"x": m.group(1) == "1", "y1": m.group(2) == "1", "y2": m.group(3) == "1"}
+
+
+_NAMES = {"x": "X", "y1": "Y1", "y2": "Y2"}
+
+
 @router.get("/api/esp32/switch-states")
 async def esp32_switch_states():
     """Live reading of each limit switch (True = open: pressed, or a broken
@@ -424,12 +436,20 @@ async def esp32_switch_states():
         return {"switches": None, "error": f"Could not read the ESP32: {exc}"}
     st = _parse_switch_states(reply)
     if st is not None:
-        return {"switches": st, "error": None}
+        ctl = _parse_controller_view(reply)
+        out = {"switches": st, "source": "pins" if ctl is not None else "controller", "error": None}
+        if ctl is not None:
+            out["controller"] = ctl
+            bad = [_NAMES[k] for k in st if st[k] != ctl[k]]
+            if bad:
+                out["mismatch"] = (f"The controller's own view of {', '.join(bad)} disagrees with the pin: "
+                                   "it may not stop on that switch. Restart the ESP32 before homing.")
+        return out
     # older firmware: only FluidNC's Pn field, which merges Y1 and Y2
     from .api import http as http_module
     pins = getattr(http_module._state, "pins", "") or ""
     return {"switches": {"x": "X" in pins, "y1": "Y" in pins, "y2": "Y" in pins}, "merged_y": True,
-            "error": None}
+            "source": "status", "error": None}
 
 
 @router.post("/api/esp32/limit-switches")

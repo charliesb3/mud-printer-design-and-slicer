@@ -44,6 +44,7 @@
 #include "State.h"
 #include "Channel.h"
 #include "Machine/Axes.h"
+#include "Driver/fluidnc_gpio.h"  // gpio_read: live limit pin levels
 
 #include <freertos/FreeRTOS.h>
 #include <freertos/task.h>
@@ -337,15 +338,28 @@ namespace {
 
     // Per-switch reading (Charlie, 2026-12-11). FluidNC's own Pn: field merges
     // both Y motors into one "Y", so report each motor's switch separately.
+    // X/Y1/Y2 are the LIVE pin levels, read straight from the GPIO (1 = HIGH =
+    // open: pressed or a broken wire). CX/CY1/CY2 are what the controller
+    // itself currently believes (its limit flags); if they disagree with the
+    // pins, the controller's view is stale. Pins must match config.yaml.
+    static constexpr pinnum_t PIN_X = 13, PIN_Y1 = 14, PIN_Y2 = 4;
+
     Error cLimits(const char*, AuthenticationLevel, Channel& out) {
         auto bits = Machine::Axes::posLimitMask | Machine::Axes::negLimitMask;
-        auto on   = [&](int axis, int motor) { return (bits >> Machine::Axes::motor_bit(axis_t(axis), motor_t(motor))) & 1 ? "1" : "0"; };
+        auto ctl  = [&](int axis, int motor) { return (bits >> Machine::Axes::motor_bit(axis_t(axis), motor_t(motor))) & 1 ? "1" : "0"; };
+        auto pin  = [](pinnum_t p) { return gpio_read(p) ? "1" : "0"; };
         std::string s = "MUDLIM:X=";
-        s += on(0, 0);
+        s += pin(PIN_X);
         s += "|Y1=";
-        s += on(1, 0);
+        s += pin(PIN_Y1);
         s += "|Y2=";
-        s += on(1, 1);
+        s += pin(PIN_Y2);
+        s += "|CX=";
+        s += ctl(0, 0);
+        s += "|CY1=";
+        s += ctl(1, 0);
+        s += "|CY2=";
+        s += ctl(1, 1);
         log_info_to(out, s);
         return Error::Ok;
     }
