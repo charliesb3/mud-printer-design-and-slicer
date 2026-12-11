@@ -77,9 +77,17 @@ public class MainActivity extends AppCompatActivity {
                 // app update download) opens in Chrome
                 String url = r.getUrl().toString();
                 if (url.startsWith("http://127.0.0.1") || url.startsWith("data:")) return false;
+                // Chrome first (Charlie, 2026-12-11: that is where "install unknown apps"
+                // is allowed); any other browser only if Chrome is missing.
+                Intent chrome = new Intent(Intent.ACTION_VIEW, r.getUrl());
+                chrome.setPackage("com.android.chrome");
                 try {
-                    startActivity(new Intent(Intent.ACTION_VIEW, r.getUrl()));
-                } catch (Exception ignored) { }
+                    startActivity(chrome);
+                } catch (Exception noChrome) {
+                    try {
+                        startActivity(new Intent(Intent.ACTION_VIEW, r.getUrl()));
+                    } catch (Exception ignored) { }
+                }
                 return true;
             }
             @Override
