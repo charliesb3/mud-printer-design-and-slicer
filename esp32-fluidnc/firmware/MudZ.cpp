@@ -33,6 +33,8 @@
 //   $Z/Stop              drop every request, STOP
 //   $Z/Duty=75           set the PWM duty in percent (only while stopped)
 //   $Z/State             print [MSG:INFO: MUDZ:...] with the current state
+//   $Mud/Limits          print [MSG:INFO: MUDLIM:X=0|Y1=0|Y2=1] (1 = switch open: pressed or
+//                        a broken wire; read-only, for the tablet's switch display)
 // Changes are also logged as [MSG:INFO: MudZ ...] lines.
 
 #include "Config.h"
@@ -41,6 +43,7 @@
 #include "Settings.h"
 #include "State.h"
 #include "Channel.h"
+#include "Machine/Axes.h"
 
 #include <freertos/FreeRTOS.h>
 #include <freertos/task.h>
@@ -332,6 +335,21 @@ namespace {
     Error cDuty(const char* v, AuthenticationLevel, Channel&) { return MudZ::instance ? MudZ::instance->duty(v) : noZ(); }
     Error cState(const char*, AuthenticationLevel, Channel& out) { return MudZ::instance ? MudZ::instance->report(out) : noZ(); }
 
+    // Per-switch reading (Charlie, 2026-12-11). FluidNC's own Pn: field merges
+    // both Y motors into one "Y", so report each motor's switch separately.
+    Error cLimits(const char*, AuthenticationLevel, Channel& out) {
+        auto bits = Machine::Axes::posLimitMask | Machine::Axes::negLimitMask;
+        auto on   = [&](int axis, int motor) { return (bits >> Machine::Axes::motor_bit(axis, motor)) & 1 ? "1" : "0"; };
+        std::string s = "MUDLIM:X=";
+        s += on(0, 0);
+        s += "|Y1=";
+        s += on(1, 0);
+        s += "|Y2=";
+        s += on(1, 1);
+        log_info_to(out, s);
+        return Error::Ok;
+    }
+
     struct RegisterCommands {
         RegisterCommands() {
             new ReportCommand("ZH", "Z/Hold", cHold, anyState);
@@ -340,6 +358,7 @@ namespace {
             new ReportCommand("ZS", "Z/Stop", cStop, anyState);
             new ReportCommand("ZD", "Z/Duty", cDuty, anyState);
             new ReportCommand("ZT", "Z/State", cState, anyState);
+            new ReportCommand("ML", "Mud/Limits", cLimits, anyState);
         }
     } register_commands __attribute__((init_priority(200)));
 }

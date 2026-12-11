@@ -6,7 +6,7 @@
   <title>Mud Printer</title>
   <!-- Query string bumps on each release so Chromium kiosk reloads instead of
        serving the cached old file. Change the value whenever CSS / JS change. -->
-  <link rel="stylesheet" href="/style.css?v=2026-12-11-2" />
+  <link rel="stylesheet" href="/style.css?v=2026-12-11-3" />
   <!-- No-cache fallback for the kiosk, which otherwise serves CSS/JS from
        disk cache for days. -->
   <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate" />
@@ -520,6 +520,13 @@
         <label>Tablet setting</label><span id="sw-state">—</span>
         <label>ESP32 is using</label><span id="sw-live">—</span>
       </div>
+      <div class="sw-diag" id="sw-diag">
+        <div class="sw-chip" id="sw-x"><b>X</b><span>—</span></div>
+        <div class="sw-chip" id="sw-y1"><b>Y1</b><span>—</span></div>
+        <div class="sw-chip" id="sw-y2"><b>Y2</b><span>—</span></div>
+      </div>
+      <p class="est-note" id="sw-diag-note">Live switch check: green = closed (ready), red = open (pressed, or a broken
+        wire or loose connection). Display only; the ESP32 does the stopping.</p>
       <div class="controls-row compact">
         <button class="ctrl-btn btn-setup" id="sw-on">Turn limit switches ON</button>
         <button class="ctrl-btn btn-setup" id="sw-off">Turn limit switches OFF</button>
@@ -614,7 +621,7 @@
 
 </div><!-- #app -->
 
-<script src="/app.js?v=2026-12-11-2"></script>
-<script src="/esp32.js?v=2026-12-11-2"></script>
+<script src="/app.js?v=2026-12-11-3"></script>
+<script src="/esp32.js?v=2026-12-11-3"></script>
 </body>
 </html>

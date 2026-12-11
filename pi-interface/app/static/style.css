@@ -1152,3 +1152,11 @@ html.touch .ts-thumb.disabled { opacity: 0.2; cursor: default; }
 #esp32-panel .lim-row input { width: 110px; }
 #esp32-panel .lim-row .ctrl-btn { flex: 0 0 220px; min-height: 44px; }
 #esp32-panel .controls-row.compact .ctrl-btn { min-width: 170px; }
+
+/* live limit-switch check (2026-12-11) */
+.sw-diag { display: flex; gap: 10px; margin: 8px 0 4px; }
+.sw-chip { flex: 1; border-radius: 10px; padding: 10px 12px; background: var(--surface2); border: 2px solid var(--border);
+           display: flex; justify-content: space-between; align-items: center; font-size: 1em; }
+.sw-chip.ok { border-color: #1e9e3a; background: #12351d; }
+.sw-chip.open { border-color: #d62728; background: #4a1414; }
+.sw-diag[hidden] { display: none; }

@@ -95,6 +95,9 @@
     try {
       const r = await call("/api/esp32/limit-switches");
       $("sw-state").textContent = r.on ? "ON (homes before every lift)" : "OFF (set the origin by hand)";
+      switchesOn = !!(r.on || r.live);
+      $("sw-diag").hidden = !switchesOn;
+      $("sw-diag-note").hidden = !switchesOn;
       $("sw-live").textContent = r.error ? r.error : (r.live == null ? "—" : (r.live ? "switches on" : "switches off"));
     } catch (e) { $("sw-live").textContent = e.message; }
   }
@@ -102,6 +105,26 @@
        "Turn the limit switches ON? Only do this once all three are wired and tested by hand.");
   wire("sw-off", async () => { const r = await call("/api/esp32/limit-switches", { on: false }); await readSwitches(); return r.message; },
        "Turn the limit switches OFF? The machine will not stop at the ends of the frame and cannot home.");
+  let switchesOn = false;
+  async function readSwitchStates() {
+    if (!switchesOn || $("esp32-panel").hidden) return;
+    try {
+      const r = await call("/api/esp32/switch-states");
+      const sw = r.switches;
+      for (const k of ["x", "y1", "y2"]) {
+        const el = $("sw-" + k);
+        el.classList.remove("ok", "open");
+        if (!sw) { el.querySelector("span").textContent = "—"; continue; }
+        el.classList.add(sw[k] ? "open" : "ok");
+        el.querySelector("span").textContent = sw[k] ? "OPEN" : "closed";
+      }
+      $("sw-diag-note").textContent = r.error ? r.error :
+        (r.merged_y ? "This ESP32 firmware reports Y1 and Y2 together: install the newest firmware to see them separately. " : "") +
+        "Green = closed (ready). Red = open: pressed, or a broken wire or loose connection. Display only; the ESP32 does the stopping.";
+    } catch (e) { /* ignore */ }
+  }
+  setInterval(readSwitchStates, 1000);
+
   async function readPhone() {
     try {
       const r = await call("/api/phone-remote");

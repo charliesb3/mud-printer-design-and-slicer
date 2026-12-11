@@ -407,6 +407,31 @@ async def esp32_get_switches():
     return {"on": limit_switches_on(), "live": live, "error": error}
 
 
+def _parse_switch_states(reply: str) -> Optional[dict]:
+    m = re.search(r"MUDLIM:X=([01])\|Y1=([01])\|Y2=([01])", reply)
+    if not m:
+        return None
+    return {"x": m.group(1) == "1", "y1": m.group(2) == "1", "y2": m.group(3) == "1"}
+
+
+@router.get("/api/esp32/switch-states")
+async def esp32_switch_states():
+    """Live reading of each limit switch (True = open: pressed, or a broken
+    wire). Display only (Charlie, 2026-12-11); the ESP32 does the stopping."""
+    try:
+        reply = await asyncio.to_thread(_command, "$Mud/Limits", None, 2.0)
+    except Exception as exc:
+        return {"switches": None, "error": f"Could not read the ESP32: {exc}"}
+    st = _parse_switch_states(reply)
+    if st is not None:
+        return {"switches": st, "error": None}
+    # older firmware: only FluidNC's Pn field, which merges Y1 and Y2
+    from .api import http as http_module
+    pins = getattr(http_module._state, "pins", "") or ""
+    return {"switches": {"x": "X" in pins, "y1": "Y" in pins, "y2": "Y" in pins}, "merged_y": True,
+            "error": None}
+
+
 @router.post("/api/esp32/limit-switches")
 async def esp32_set_switches(request: Request):
     """Turn the limit switches on or off on the ESP32 (saved in its flash).

@@ -156,3 +156,10 @@ def test_patch_switches():
     assert d["axes"]["y"]["motor1"]["hard_limits"] is True and d["start"]["check_limits"] is True
     d = yaml.safe_load(esp32.patch_switches(text, False))
     assert d["axes"]["x"]["motor0"]["hard_limits"] is False and d["start"]["check_limits"] is False
+
+
+def test_switch_states(client, monkeypatch):
+    monkeypatch.setattr(esp32, "_command", lambda c, host=None, timeout=5.0:
+                        "[MSG:INFO: MUDLIM:X=0|Y1=1|Y2=0]\nok" if c == "$Mud/Limits" else "ok")
+    r = client.get("/api/esp32/switch-states").json()
+    assert r["switches"] == {"x": False, "y1": True, "y2": False} and r["error"] is None
