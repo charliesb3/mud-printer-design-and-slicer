@@ -177,9 +177,28 @@ class GRBLCommunicator:
     # ------------------------------------------------------------------ #
 
     async def _poll_loop(self) -> None:
-        """Send '?' status requests at the configured interval."""
+        """Send '?' status requests at the configured interval.
+
+        Over Wi-Fi (tablet), a powered-off ESP32 sends no TCP close, so the
+        link looked "connected" until the ESP32 came back (Charlie, 2026-12-11).
+        If no status report arrives for LINK_TIMEOUT_S, drop the link: the
+        tablet shows Disconnected and the connect loop starts retrying."""
+        import time as _time
+        seq, since = self._state.status_seq, _time.monotonic()
         while self._running:
             await asyncio.sleep(config.STATUS_POLL_INTERVAL_S)
+            if config.CONTROLLER_LINK == "tcp":
+                if self._state.status_seq != seq:
+                    seq, since = self._state.status_seq, _time.monotonic()
+                elif _time.monotonic() - since > config.LINK_TIMEOUT_S:
+                    log.warning("No status from the ESP32 for %.1f s: link lost", config.LINK_TIMEOUT_S)
+                    self._state.mark_disconnected()
+                    try:
+                        if self._transport:
+                            await self._transport.close()
+                    except Exception:
+                        pass
+                    return
             if self._transport and self._transport.is_open():
                 try:
                     # '?' is a GRBL real-time byte; no newline needed.

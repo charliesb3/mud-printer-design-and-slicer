@@ -89,6 +89,8 @@ COMMAND_TIMEOUT_S: float = 10.0
 # fixed time limit (GRBL withholds `ok` while its planner buffer is full or a
 # feed hold is active — minutes on this machine). They fail only when GRBL
 # stops answering status polls for this long (unresponsive / link dead).
+# Tablet (tcp): no status report for this long = ESP32 gone (2026-12-11).
+LINK_TIMEOUT_S: float = float(os.getenv("LINK_TIMEOUT_S", "2.5"))
 GRBL_UNRESPONSIVE_S: float = float(os.getenv("GRBL_UNRESPONSIVE_S", "5.0"))
 
 # This controller's MACHINE PROFILE (the physical printer): a local JSON file,

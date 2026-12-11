@@ -564,12 +564,17 @@ html, body {
 }
 
 /* Refusal notices (sent only to the client that made the request) */
-#notice {
-  font-size: 0.85em;
-  color: var(--bg);
-  background: var(--amber);
-  padding: 6px 12px;
-  text-align: center;
+#notices { display: flex; flex-direction: column; gap: 2px; }
+#notices .notice {
+  display: flex; align-items: center; gap: 10px;
+  font-size: 0.95em; color: var(--bg); background: var(--amber);
+  padding: 6px 8px 6px 14px; white-space: normal; overflow-wrap: anywhere;
+}
+#notices .notice span { flex: 1; }
+#notices .notice-info { background: #86efac; }
+#notices .notice-x {
+  flex: 0 0 auto; min-width: 48px; min-height: 40px; font-size: 20px; font-weight: 700;
+  background: rgba(0,0,0,.12); color: var(--bg); border: none; border-radius: 6px;
 }
 
 /* Non-executable building job (structure only) */
@@ -1184,3 +1189,7 @@ button { -webkit-touch-callout: none; -webkit-user-select: none; user-select: no
 #alarm-box .alarm-result[hidden] { display: none; }
 #alarm-box .alarm-reset { width: 100%; min-height: 44px; margin-top: 8px; font-size: 16px; background: none;
   color: inherit; border: 1px solid currentColor; border-radius: 6px; }
+
+/* Drag-only scroll bar: no ▲ ▼ buttons; it starts below the status bar and
+   messages (top set in app.js) so it never covers them (2026-12-11). */
+.ts-arrow, html.touch .ts-arrow { display: none !important; }

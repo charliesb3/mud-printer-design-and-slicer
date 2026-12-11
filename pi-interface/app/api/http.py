@@ -895,6 +895,11 @@ async def _home() -> Optional[str]:
         # 2026-12-11 trial: refuse to home if any switch already reads open
         # (pressed, unplugged or broken wire): homing would drive past it.
         from .. import esp32 as _esp32
+        try:   # re-arm first so a stale reading from an aborted run can't block homing
+            await _comm.send_command("$Mud/Rearm", timeout=2.0)
+            await asyncio.sleep(0.1)
+        except Exception as exc:
+            log.warning("$Mud/Rearm before the switch check failed: %s", exc)
         try:
             check = await _esp32.esp32_switch_states()
         except Exception:
@@ -1883,14 +1888,22 @@ async def _handle_message(data: dict, ws: WebSocket) -> None:
             except Exception:
                 pass
             reply = result.strip().splitlines()[-1] if result.strip() else "no reply"
+
+            def info_line() -> str:
+                i = _state.alarm_info() or {}
+                return " — ".join(x for x in (i.get("line"), i.get("detail")) if x) or "no alarm number"
             if reply.startswith("error:"):
                 from ..grbl.codes import describe_error
                 try:
                     reply += " — " + describe_error(int(reply.split(":", 1)[1]))
                 except ValueError:
                     pass
-            note = (f"Unlock didn't take. Controller replied: {reply}.{why} If it still won't clear, "
-                    "tap Restart controller below.")
+            if reply == "ok" and still:
+                note = (f"It unlocked, but went straight back into alarm ({info_line()}).{why} "
+                        "If it keeps happening, tap Restart controller below.")
+            else:
+                note = (f"Unlock didn't take. Controller replied: {reply}.{why} If it still won't clear, "
+                        "tap Restart controller below.")
             _state.unlock_note = note
             await _notify(ws, note)
         else:

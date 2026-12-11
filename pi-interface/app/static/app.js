@@ -63,7 +63,7 @@ function connectWS() {
       const msg = JSON.parse(ev.data);
       if (msg.type === "state") handleState(msg);
       else if (msg.type === "console") appendConsoleLine(msg.direction, msg.line);
-      else if (msg.type === "notice") showNotice(msg.message);
+      else if (msg.type === "notice") showNotice(msg.message, msg.level);
     } catch (e) {
       console.warn("WS parse error", e);
     }
@@ -105,14 +105,28 @@ function setWsStatus(status) {
   }
 }
 
-let noticeTimer = null;
-
-function showNotice(message) {
-  const el = document.getElementById("notice");
-  el.textContent = message;
-  el.hidden = false;
-  clearTimeout(noticeTimer);
-  noticeTimer = setTimeout(() => { el.hidden = true; }, 6000);
+// Yellow messages (2026-12-11): stacked at the top under the status bar,
+// wrapped to the page width, each with its own ✕. Warnings stay until
+// closed; info messages fade after 10 s. At most 4 at once.
+function showNotice(message, level) {
+  const box = document.getElementById("notices");
+  if (!box || !message) return;
+  const el = document.createElement("div");
+  el.className = "notice" + (level === "info" ? " notice-info" : "");
+  const text = document.createElement("span");
+  text.textContent = message;
+  const x = document.createElement("button");
+  x.className = "notice-x";
+  x.type = "button";
+  x.textContent = "✕";
+  x.setAttribute("aria-label", "Close");
+  const close = () => { el.remove(); window.dispatchEvent(new Event("resize")); };
+  x.addEventListener("click", close);
+  el.append(text, x);
+  box.prepend(el);
+  while (box.children.length > 4) box.lastElementChild.remove();
+  if (level === "info") setTimeout(close, 10000);
+  window.dispatchEvent(new Event("resize"));   // the scroll bar re-aligns below the messages
 }
 
 // ------------------------------------------------------------------ //
@@ -1954,6 +1968,9 @@ function attachTouchScrollbar() {
   // Sync the thumb's size + position to the current scroll state. Called on
   // scroll, resize, and any DOM mutation inside #main-content.
   function sync() {
+    // The bar starts where the page content starts: below the status bar
+    // and any yellow messages, never on top of them (2026-12-11).
+    bar.style.top = Math.max(0, Math.round(main.getBoundingClientRect().top)) + "px";
     const trackH = track.clientHeight;
     const scrollH = main.scrollHeight;
     const clientH = main.clientHeight;
@@ -1986,6 +2003,7 @@ function attachTouchScrollbar() {
       attributeFilter: ["hidden", "style", "class"],
     });
   } catch (_) { /* no MutationObserver (very old browser): sync on scroll only */ }
+  try { new ResizeObserver(sync).observe(main); } catch (_) { /* older browser: resize event only */ }
   // Initial sync when fonts / layout settle.
   requestAnimationFrame(sync);
 

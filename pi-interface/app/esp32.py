@@ -154,7 +154,10 @@ def patch_switches(text: str, on: bool) -> str:
     power-on switch check) written in."""
     v = "true" if on else "false"
     text = re.sub(r"(?m)^(\s+)hard_limits:.*$", lambda m: f"{m.group(1)}hard_limits: {v}   # set from the tablet", text)
-    return re.sub(r"(?m)^(\s+)check_limits:.*$", lambda m: f"{m.group(1)}check_limits: {v}   # set from the tablet", text)
+    # The power-on switch check stays OFF even with switches on (2026-12-11:
+    # it raised an alarm at every power-up); the tablet checks the switches
+    # itself before homing.
+    return re.sub(r"(?m)^(\s+)check_limits:.*$", lambda m: f"{m.group(1)}check_limits: false   # tablet checks before homing", text)
 
 
 def _read_setting(path: str) -> Optional[str]:
@@ -440,10 +443,20 @@ async def esp32_switch_states():
         out = {"switches": st, "source": "pins" if ctl is not None else "controller", "error": None}
         if ctl is not None:
             out["controller"] = ctl
-            g = re.search(r"\|G=(\d+)/(\d+)", reply)
-            if g and (int(g.group(1)) or int(g.group(2))):
-                out["guard"] = (f"Safety guard: since the ESP32 started, it caught {g.group(1)} switch(es) the "
-                                f"controller missed during homing and had to stop the machine {g.group(2)} time(s).")
+            g = re.search(r"\|G=(\d+)/(\d+)(?:/(\d+)/(\d+))?", reply)
+            if g:
+                reg, rst, rsy, gl = (int(x or 0) for x in g.groups())
+                parts = []
+                if reg or rst:
+                    parts.append(f"caught {reg} switch(es) the controller missed during homing and stopped the "
+                                 f"machine {rst} time(s)")
+                if rsy:
+                    parts.append(f"fixed a stale switch reading {rsy} time(s)")
+                if gl:
+                    parts.append(f"saw {gl} switch glitch(es) shorter than 5 ms (electrical noise on the switch "
+                                 "wires: a 0.1 µF capacitor from each switch pin to GND at the ESP32 cures it)")
+                if parts:
+                    out["guard"] = "Safety guard, since the ESP32 started: " + "; ".join(parts) + "."
             bad = [_NAMES[k] for k in st if st[k] != ctl[k]]
             if bad:
                 out["mismatch"] = (f"The controller's own view of {', '.join(bad)} disagrees with the pin: "
@@ -472,7 +485,7 @@ async def esp32_set_switches(request: Request):
                 if "error" in reply.lower():
                     raise HTTPException(502, f"The ESP32 refused {cmd}: {reply.strip()}")
             try:                                    # best effort: no switch check at power-on when off
-                await asyncio.to_thread(_command, f"${_CHECK}={'true' if on else 'false'}")
+                await asyncio.to_thread(_command, f"${_CHECK}=false")   # never alarm at power-on
             except Exception:
                 pass
             await asyncio.to_thread(_command, "$CD=config.yaml", None, 10.0)

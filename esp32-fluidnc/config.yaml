@@ -22,7 +22,7 @@ planner_blocks: 32
 
 start:
   must_home: false           # the controller homes before every lift (HOME_EACH_LIFT); jogging stays possible without homing
-  check_limits: false        # the tablet turns this on with the limit switches
+  check_limits: false        # stays off: it alarmed at every power-up; the tablet checks switches before homing (2026-12-11)
 
 stepping:
   engine: RMT

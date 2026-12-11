@@ -204,6 +204,10 @@ class TCPTransport(GRBLTransport):
         if self._writer is not None:
             try:
                 self._writer.close()
-                await self._writer.wait_closed()
+                # a powered-off ESP32 never answers the close: don't hang on it
+                await asyncio.wait_for(self._writer.wait_closed(), 1.0)
             except Exception:
-                pass
+                try:
+                    self._writer.transport.abort()
+                except Exception:
+                    pass

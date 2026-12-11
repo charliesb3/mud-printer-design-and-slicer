@@ -60,81 +60,126 @@
 #include <string>
 
 // ---------------------------------------------------------------------------
-// Limit guard (Charlie, 2026-12-11). On the trial machine X homed straight
-// through its switch while the switch read OPEN on the live pin display, so
-// FluidNC's own limit handling missed it. This task reads the three switch
-// pins directly every 1 ms and, during a homing approach:
-//   1. if a switch is open but FluidNC has not registered it for 5 ms, it
-//      registers it the same way FluidNC would (limit flag + homing event),
-//      so homing and squaring carry on normally; and
-//   2. if an axis keeps moving more than 5 mm after its switch opened, it
-//      resets the controller (same as STOP) so nothing gets crushed.
-// Each action is logged ([MSG:ERR: MudGuard ...]) and counted in $Mud/Limits.
+// Limit guard (Charlie, 2026-12-11). On the trial machine FluidNC's own view of
+// the X switch stopped following the pin (the tablet warned "controller's own
+// view of X disagrees with the pin" even with X closed), so X homing ran
+// through the switch, crept the wrong way, and raised false hard-limit alarms.
+// This task samples the three switch pins every 1 ms and:
+//   * while NOT homing: if FluidNC's view differs from the pin for 20 ms, it
+//     re-arms that switch and sets FluidNC's view to the real pin level;
+//   * during a homing approach: if a switch is open but FluidNC hasn't
+//     registered it within 5 ms, it registers it (homing then stops and
+//     squares normally); if an axis still moves 5 mm past an open switch it
+//     resets the controller, like STOP;
+//   * counts glitches: pin changes that undo themselves within 5 ms (noise).
+// All changes to FluidNC's state are made on FluidNC's own protocol task (via
+// events), never from this task. Counts are reported by $Mud/Limits as
+// G=registered/resets/resyncs/glitches.
 namespace MudGuard {
     struct Sw { pinnum_t pin; int axis; int motor; const char* name; };
     static const Sw SW[3] = { { 13, 0, 0, "X" }, { 14, 1, 0, "Y1" }, { 4, 1, 1, "Y2" } };   // must match config.yaml
 
-    // Our own event (not FluidNC's limitEvent, whose handler dereferences a LimitPin
-    // if the state has left Homing by the time it runs).
-    static void onMissedSwitch(void*) {
-        if (state_is(State::Homing)) {
+    volatile uint32_t injected = 0;
+    volatile uint32_t resets   = 0;
+    volatile uint32_t resyncs  = 0;
+    volatile uint32_t glitches = 0;
+
+    static uint32_t bitOf(int i) { return 1u << Machine::Axes::motor_bit(axis_t(SW[i].axis), motor_t(SW[i].motor)); }
+    static bool     viewOf(int i) { return (Machine::Axes::posLimitMask | Machine::Axes::negLimitMask) & bitOf(i); }
+    static void     setView(int i, bool open) {
+        if (open) {
+            Machine::Axes::negLimitMask |= bitOf(i);
+        } else {
+            Machine::Axes::negLimitMask &= ~bitOf(i);
+            Machine::Axes::posLimitMask &= ~bitOf(i);
+        }
+        if (auto lv = Machine::Stepping::limit_var(axis_t(SW[i].axis), motor_t(SW[i].motor))) {
+            *lv = open && state_is(State::Homing);
+        }
+    }
+
+    // --- run on FluidNC's protocol task ---
+    static void onMissedSwitch(void* arg) {          // homing approach: register a missed switch
+        int i = int(reinterpret_cast<intptr_t>(arg));
+        if (state_is(State::Homing) && Machine::Homing::approach() && gpio_read(SW[i].pin) && !viewOf(i)) {
+            setView(i, true);
+            injected = injected + 1;
+            log_error("MudGuard: " << SW[i].name << " switch open but the controller missed it; registered it");
             Machine::Homing::limitReached();
         }
     }
     static const ArgEvent missedSwitchEvent { onMissedSwitch };
 
-    volatile uint32_t injected = 0;   // times the guard registered a missed switch
-    volatile uint32_t resets   = 0;   // times the guard had to reset the controller
+    static void onResync(void* arg) {                // not homing: make the view match the pin
+        int i = int(reinterpret_cast<intptr_t>(arg));
+        if (state_is(State::Homing)) return;
+        auto ax = config->_axes->_axis[SW[i].axis];
+        if (ax && ax->_motors[SW[i].motor]) {
+            ax->_motors[SW[i].motor]->rearmSwitches();
+        }
+        bool open = gpio_read(SW[i].pin);
+        if (viewOf(i) != open) {
+            setView(i, open);
+            resyncs = resyncs + 1;
+            log_warn("MudGuard: controller's view of " << SW[i].name << " was stale; re-synced to " << (open ? "open" : "closed"));
+        }
+    }
+    static const ArgEvent resyncEvent { onResync };
 
     static void task(void*) {
-        uint32_t openSince[3] = { 0, 0, 0 };
-        bool     forced[3]    = { false, false, false };
-        int64_t  stepsAt[3]   = { 0, 0, 0 };
-        bool     tripped      = false;
+        uint32_t openSince[3]  = { 0, 0, 0 };
+        uint32_t differSince[3] = { 0, 0, 0 };
+        uint32_t nextResync[3]  = { 0, 0, 0 };
+        uint32_t lastChange[3] = { 0, 0, 0 };
+        bool     last[3]       = { false, false, false };
+        bool     asked[3]      = { false, false, false };
+        int32_t  stepsAt[3]    = { 0, 0, 0 };
+        bool     tripped       = false;
+        for (int i = 0; i < 3; i++) last[i] = gpio_read(SW[i].pin);
         while (true) {
             vTaskDelay(1);
-            uint32_t t        = xTaskGetTickCount() * portTICK_PERIOD_MS;
-            bool     approach = state_is(State::Homing) && Machine::Homing::approach();
-            if (!state_is(State::Homing)) {
-                tripped = false;
-            }
+            uint32_t t       = xTaskGetTickCount() * portTICK_PERIOD_MS;
+            bool     homing  = state_is(State::Homing);
+            bool     approach = homing && Machine::Homing::approach();
+            if (!homing) tripped = false;
             for (int i = 0; i < 3; i++) {
-                const Sw& w    = SW[i];
-                uint32_t  bit  = 1u << Machine::Axes::motor_bit(axis_t(w.axis), motor_t(w.motor));
-                bool      open = gpio_read(w.pin);
-                bool      seen = (Machine::Axes::posLimitMask | Machine::Axes::negLimitMask) & bit;
-
+                bool open = gpio_read(SW[i].pin);
+                if (open != last[i]) {                       // glitch = a change undone within 5 ms
+                    if (t - lastChange[i] < 5) glitches = glitches + 1;
+                    lastChange[i] = t;
+                    last[i]       = open;
+                }
+                // view vs pin, outside homing
+                if (!homing && viewOf(i) != open && t - lastChange[i] >= 20) {
+                    if (differSince[i] == 0) differSince[i] = t ? t : 1;
+                    if (t - differSince[i] >= 20 && int32_t(t - nextResync[i]) >= 0) {
+                        protocol_send_event(&resyncEvent, reinterpret_cast<void*>(intptr_t(i)));
+                        nextResync[i] = t + 200;             // at most one request per ~200 ms
+                    }
+                } else {
+                    differSince[i] = 0;
+                }
                 if (!open) {
                     openSince[i] = 0;
-                    if (forced[i]) {   // undo what we set, now that the switch has closed again
-                        Machine::Axes::negLimitMask &= ~bit;
-                        if (auto lv = Machine::Stepping::limit_var(axis_t(w.axis), motor_t(w.motor))) *lv = false;
-                        forced[i] = false;
-                    }
+                    asked[i]     = false;
                     continue;
                 }
                 if (openSince[i] == 0) {
                     openSince[i] = t ? t : 1;
-                    stepsAt[i]   = Machine::Stepping::getSteps(axis_t(w.axis));
+                    stepsAt[i]   = Machine::Stepping::getSteps(axis_t(SW[i].axis));
                 }
-                if (!approach) {
-                    continue;
+                if (!approach) continue;
+                if (!viewOf(i) && !asked[i] && t - openSince[i] >= 5) {
+                    asked[i] = true;
+                    protocol_send_event(&missedSwitchEvent, reinterpret_cast<void*>(intptr_t(i)));
                 }
-                if (!seen && !forced[i] && t - openSince[i] >= 5) {
-                    Machine::Axes::negLimitMask |= bit;
-                    if (auto lv = Machine::Stepping::limit_var(axis_t(w.axis), motor_t(w.motor))) *lv = true;
-                    forced[i] = true;
-                    injected  = injected + 1;
-                    protocol_send_event(&missedSwitchEvent, nullptr);
-                    log_error("MudGuard: " << w.name << " switch open but FluidNC missed it; registered it");
-                }
-                auto  ax   = config->_axes->_axis[w.axis];
-                float spmm = ax ? ax->_stepsPerMm : 25.0f;
-                float moved = fabsf(float(Machine::Stepping::getSteps(axis_t(w.axis)) - stepsAt[i])) / spmm;
+                auto  ax    = config->_axes->_axis[SW[i].axis];
+                float spmm  = ax ? ax->_stepsPerMm : 25.0f;
+                float moved = fabsf(float(Machine::Stepping::getSteps(axis_t(SW[i].axis)) - stepsAt[i])) / spmm;
                 if (!tripped && moved > 5.0f) {
                     tripped = true;
                     resets  = resets + 1;
-                    log_error("MudGuard: " << w.name << " still moving " << moved << " mm after its switch opened; resetting");
+                    log_error("MudGuard: " << SW[i].name << " still moving " << moved << " mm after its switch opened; resetting");
                     protocol_send_event(&rtResetEvent);
                 }
             }
@@ -461,6 +506,10 @@ namespace {
         s += std::to_string(MudGuard::injected);
         s += "/";
         s += std::to_string(MudGuard::resets);
+        s += "/";
+        s += std::to_string(MudGuard::resyncs);
+        s += "/";
+        s += std::to_string(MudGuard::glitches);
         log_info_to(out, s);
         return Error::Ok;
     }

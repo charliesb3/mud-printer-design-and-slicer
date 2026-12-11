@@ -132,7 +132,7 @@ def test_limit_switches_toggle(client, monkeypatch):
     r = client.post("/api/esp32/limit-switches", json={"on": True})
     assert r.status_code == 200, r.text
     assert all(fake[p] == "true" for p in esp32._HARD)
-    assert fake["/start/check_limits"] == "true"
+    assert fake["/start/check_limits"] == "false"
     assert other == ["$CD=config.yaml"]
     assert esp32.limit_switches_on() is True
     assert client.get("/api/esp32/limit-switches").json() == {"on": True, "live": True, "error": None}
@@ -153,7 +153,7 @@ def test_patch_switches():
     import yaml
     text = (Path(__file__).resolve().parents[2] / "esp32-fluidnc" / "config.yaml").read_text()
     d = yaml.safe_load(esp32.patch_switches(text, True))
-    assert d["axes"]["y"]["motor1"]["hard_limits"] is True and d["start"]["check_limits"] is True
+    assert d["axes"]["y"]["motor1"]["hard_limits"] is True and d["start"]["check_limits"] is False
     d = yaml.safe_load(esp32.patch_switches(text, False))
     assert d["axes"]["x"]["motor0"]["hard_limits"] is False and d["start"]["check_limits"] is False
 
@@ -177,3 +177,10 @@ def test_switch_states_fallback_is_labelled(client, monkeypatch):
     monkeypatch.setattr(esp32, "_command", lambda c, host=None, timeout=5.0: "error:2\nok")
     r = client.get("/api/esp32/switch-states").json()
     assert r["merged_y"] and r["source"] == "status"
+
+
+def test_switch_states_guard_counts(client, monkeypatch):
+    monkeypatch.setattr(esp32, "_command", lambda c, host=None, timeout=5.0:
+                        "[MSG:INFO: MUDLIM:X=0|Y1=0|Y2=0|CX=0|CY1=0|CY2=0|G=1/0/2/7]\nok")
+    r = client.get("/api/esp32/switch-states").json()
+    assert "stale" in r["guard"] and "7 switch glitch" in r["guard"] and "mismatch" not in r
