@@ -409,8 +409,8 @@ function renderJobSection(s) {
   if (startable && pfj && pfj.blocking) {
     startWhy = `Does not fit printer "${pfj.profile_name}" — see Current Job. Fix the job or this printer's profile.`;
   } else if (startable && job.executable !== false && building) {
-    if (!setup.origin_set) startWhy = "Set the print origin first (jog to it, then hold Set origin here).";
-    else if (!setup.positioning_enabled) startWhy = "Start returns to the origin at jog speed — jogging is disabled.";
+    if (!setup.origin_set) startWhy = "Place the job first: Home & square, or jog to where it should start and hold Start point here.";
+    else if (!setup.positioning_enabled) startWhy = "Start moves to the start point at jog speed — jogging is disabled.";
   }
   const canStart = s.connected
     && s.grbl_state === "Idle"
@@ -443,18 +443,17 @@ function renderFirstMove(s, job) {
   const setup = s.setup || {};
   const wx = setup.work_x, wy = setup.work_y;
   if (wx == null || wy == null || !setup.origin_set) {
-    travelEl.textContent = "Distance from current position: unavailable (origin not established).";
+    travelEl.textContent = "Distance from current position: unavailable (job not placed yet).";
     travelEl.className = "first-move-row warn";
     return;
   }
-  // Start of a building job sends `G54 G20 G90 G1 X0 Y0` first (return to
-  // the operator's origin), THEN the first job motion. Travel distance
-  // for the UI = origin -> first_motion.
-  const dx = fm.x_in - 0;
-  const dy = fm.y_in - 0;
+  // Start goes straight from where the nozzle is to the job's first point
+  // (c695112: no detour to work X0 Y0).
+  const dx = fm.x_in - wx;
+  const dy = fm.y_in - wy;
   const d = Math.sqrt(dx * dx + dy * dy);
   const parts = [];
-  parts.push(`Expected travel after return-to-origin: ${d.toFixed(2)} in`);
+  parts.push(`Travel from the nozzle to the start point: ${d.toFixed(2)} in`);
   parts.push(`(ΔX ${dx >= 0 ? "+" : ""}${dx.toFixed(2)}, ΔY ${dy >= 0 ? "+" : ""}${dy.toFixed(2)})`);
   travelEl.textContent = parts.join("  ·  ");
   travelEl.className = "first-move-row" + (d > 6 ? " warn" : "");
@@ -559,7 +558,7 @@ function renderLifts(s) {
   if (!s.connected) blocked = "Not connected to GRBL.";
   else if (!idle) blocked = `GRBL is ${s.grbl_state}; it must be Idle to continue.`;
   else if (st.moving) blocked = "Wait until the machine has stopped moving.";
-  else if (!st.origin_set) blocked = "The print origin is not established — Set origin before continuing.";
+  else if (!st.origin_set) blocked = "The job is not placed — Home & square or hold Start point here before continuing.";
   btn.disabled = !!blocked;
   btn.dataset.lift = String(next);
   document.getElementById("btn-confirm-label").textContent =
@@ -588,13 +587,13 @@ function renderSetup(s) {
   const st = s.setup || {};
   const u = "in";
   const originEl = document.getElementById("origin-status");
-  originEl.textContent = st.origin_set ? "Set — work X0 Y0" : "Not set";
+  originEl.textContent = st.origin_set ? "Yes — start point is work X0 Y0" : "Not set";
   originEl.className = st.origin_set ? "ok" : "missing";
   document.getElementById("work-pos").textContent =
     st.work_x != null ? `${fmtNum(st.work_x)} / ${fmtNum(st.work_y)} ${u}` : "—";
   const primeEl = document.getElementById("prime-status");
   primeEl.textContent = st.prime
-    ? `X ${fmtNum(st.prime[0])} Y ${fmtNum(st.prime[1])} ${u} (from origin)` + (st.origin_set ? "" : " — needs the origin")
+    ? `X ${fmtNum(st.prime[0])} Y ${fmtNum(st.prime[1])} ${u} (from the start point)` + (st.origin_set ? "" : " — place the job first")
     : "Not set";
   primeEl.className = st.prime_ready ? "ok" : "missing";
 
@@ -616,7 +615,7 @@ function renderSetup(s) {
   else if (st.moving === "outline") note = "Tracing the outline… (HOLD / STOP available)";
   else if (!note && st.prime_ready && !st.positioning_enabled) note = "Prime uses the jog speed — jogging is disabled.";
   else if (!note && s.job && s.job.state === "awaiting_reposition")
-    note = "Frame reposition: you may jog and Set origin again before confirming.";
+    note = "Frame reposition: you may jog and hold Start point here again before confirming.";
   document.getElementById("setup-note").textContent = note;
 }
 
@@ -1736,7 +1735,7 @@ function renderView(s, force) {
     const [tx, ty] = toPx(view.tap[0], view.tap[1]);
     ctx.strokeStyle = "#e5e7eb"; ctx.lineWidth = 1.5;
     ctx.beginPath(); ctx.moveTo(tx - 10, ty); ctx.lineTo(tx + 10, ty); ctx.moveTo(tx, ty - 10); ctx.lineTo(tx, ty + 10); ctx.stroke();
-    const label = `X ${f2(view.tap[0])}  Y ${f2(view.tap[1])} in` + (bed ? "" : " (from the print origin)");
+    const label = `X ${f2(view.tap[0])}  Y ${f2(view.tap[1])} in` + (bed ? "" : " (from the start point)");
     ctx.font = "bold 13px monospace";
     const w = ctx.measureText(label).width + 12;
     const lx = Math.min(tx + 12, view.cw - w - 4), ly = Math.max(ty - 28, 4);
@@ -1748,7 +1747,7 @@ function renderView(s, force) {
   const note = [];
   if (bed && !bed.known) note.push(`Machine size not set: the bed is a ${PLACEHOLDER_BED_IN} × ${PLACEHOLDER_BED_IN} in placeholder (set it in ESP32 settings > Machine size).`);
   if (bed && st.placement_pending) note.push("Not homed yet: the placement shown is applied at Home & square." +
-    (st.origin_set ? " Until then the job prints from the origin you set by hand." : ""));
+    (st.origin_set ? " Until then the job prints from the start point you set by hand." : ""));
   if (P && P.decimated) note.push(`Simplified view (${P.points} moves).`);
   if (!job) note.push("Load a job to place it on the bed.");
   note.push("Tap anywhere for its position.");

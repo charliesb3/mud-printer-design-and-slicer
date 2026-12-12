@@ -2492,3 +2492,12 @@ Physical machine testing pending.
   - Start is refused (`_off_bed_reason`) when the placed job runs below or left of home, or past the bed's far ends once the machine size is set.
   - The "print origin" marker is gone from the bed view.
   - Open (Charlie): make the design side export jobs with start point = 0, 0, so the job's own origin stops being a separate, confusing point.
+
+- 2026-12-11 (tablet 0.1.41): "print origin" is gone from the screens. Charlie
+  still saw origin wording after 0.1.40. The work origin (G54 X0 Y0) IS the
+  job's start point now, so the UI says so: the status reads "Placed", the
+  button "Set origin here" is now "Start point here" (same set_origin message,
+  same behaviour), and refusals say "Place the job first: Home & square, or
+  jog to where it should start and hold Start point here." The first-move row
+  now measures nozzle → start point (Start no longer detours via X0 Y0).
+  Z origin wording is unchanged (separate concept).

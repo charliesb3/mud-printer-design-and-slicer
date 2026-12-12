@@ -491,7 +491,7 @@ async def _start_job(lift_index: Optional[int] = None) -> Optional[str]:
         # A building job is in work coordinates from the print origin and
         # starts by returning there.
         if (_state is None or not _state.setup.origin_set) and not _home_each_lift():
-            return "Set the print origin first (jog to it, then Set Origin)."
+            return "Place the job first: Home & square, or jog to where it should start and hold Start point here."
         origin_feed = _positioning_feed_in_min()
         if origin_feed is None:
             return ("Moves to the origin use the jog speed, and jogging is disabled "
@@ -764,7 +764,7 @@ def _confirm_reposition(lift) -> Optional[str]:
             return "Wait until the machine has stopped moving."
         if (_current_job.kind == "building" and not _state.setup.origin_set
                 and not _home_each_lift()):
-            return "The print origin is not established — Set Origin before continuing."
+            return "The job is not placed — Home & square or hold Start point here before continuing."
     return _current_job.confirm_reposition(lift)
 
 
@@ -909,10 +909,10 @@ async def _run_homing(comm, state) -> Optional[str]:
     setup.planned_place = None
     setup.note = None
     if placed:
-        state.add_event("home", f"Homed and squared; the print origin stays where the job was placed "
+        state.add_event("home", f"Homed and squared; the start point stays where the job was placed "
                                 f"({px:.2f}, {py:.2f} in from home)")
     else:
-        state.add_event("home", "Homed and squared — the home corner is the print origin")
+        state.add_event("home", "Homed and squared — the start point is at the home corner until you place the job")
     log.info("Homed; print origin = %.3f, %.3f in from home", px, py)
     return None
 
@@ -932,7 +932,7 @@ async def _home() -> Optional[str]:
         from .. import esp32 as _esp32
         if not _esp32.limit_switches_on():
             return ("The limit switches are turned off (ESP32 settings), so the machine cannot home. "
-                    "Jog to the origin and press Set origin here, or turn the switches on.")
+                    "Jog to where the job should start and hold Start point here, or turn the switches on.")
     if _latched():
         return _latched()
     if _state is None or _comm is None or not _state.connected:
@@ -999,7 +999,7 @@ async def _set_prime() -> Optional[str]:
         return refusal
     assert _state is not None
     if not _state.setup.origin_set:
-        return "Set the print origin first — the prime position is stored relative to it."
+        return "Place the job first — the prime position is stored relative to the start point."
     if _state.report_units is None:
         return "GRBL report units ($13) unknown — Set Origin again."
     await _fresh_status()
@@ -1021,7 +1021,7 @@ async def _prime() -> Optional[str]:
     assert _state is not None and _comm is not None
     setup = _state.setup
     if not setup.origin_set:
-        return "Set the print origin first."
+        return "Place the job first (Home & square or Start point here)."
     if not setup.prime:
         return "Set a prime position first (jog there, then Set Prime Position)."
     feed = _positioning_feed_in_min()
@@ -1064,7 +1064,7 @@ async def _outline() -> Optional[str]:
         return refusal
     assert _state is not None
     if not _state.setup.origin_set:
-        return "Set the print origin first — the outline is in work coordinates."
+        return "Place the job first — the outline is in work coordinates."
     preview = _current_job.outline() if _current_job else None
     if preview is None:
         return "Load an executable job first — Outline traces its XY bounds."
@@ -1984,7 +1984,7 @@ async def _handle_message(data: dict, ws: WebSocket) -> None:
             await _notify(ws, note)
         else:
             _state.unlock_note = ""
-            await _notify(ws, "Alarm cleared, now Idle. Machine position may be off: set the origin or home "
+            await _notify(ws, "Alarm cleared, now Idle. Machine position may be off: home or hold Start point here "
                               "again before printing.", "info")
         await broadcast_state()
     elif msg_type == "controller_reset":

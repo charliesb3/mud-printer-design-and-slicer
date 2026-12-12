@@ -38,7 +38,7 @@ def _size_check(axis: str, lo: float, hi: float, limit: Optional[float], offset:
                                         f"{_f(lo + offset)} – {_f(hi + offset)} in from the home corner, off the bed — move it so it fits.")
     elif offset is None and (lo < -TOL or hi > limit + TOL):
         c.update(status="warn", message=f"{A}: the job fits ({_f(size)} of {_f(limit)} in) but lies at {_f(lo)} – {_f(hi)} in "
-                                        f"from the print origin, outside the envelope placed there — set the origin so it fits.")
+                                        f"from the start point, outside the envelope placed there — place the job so it fits.")
     else:
         c.update(status="ok", message=f"{A}: {_f(size)} of {_f(limit)} in.")
     return c

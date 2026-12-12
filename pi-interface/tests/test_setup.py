@@ -157,9 +157,9 @@ class TestOriginAndPrime:
     async def test_prime_needs_origin_and_position(self, env):
         comm, transport, state = env
         ws = await msg({"type": "set_prime"})
-        assert "origin" in ws.sent[0]["message"]
+        assert ("Place the job" in ws.sent[0]["message"] or "not placed" in ws.sent[0]["message"])
         ws = await msg({"type": "prime"})
-        assert "origin" in ws.sent[0]["message"]
+        assert ("Place the job" in ws.sent[0]["message"] or "not placed" in ws.sent[0]["message"])
         await msg({"type": "set_origin"})
         ws = await msg({"type": "prime"})
         assert "prime position" in ws.sent[0]["message"].lower()
@@ -276,7 +276,7 @@ class TestStart:
         comm, transport, state = env
         http_module._current_job = building(["G20", "G90", "G1 X1 Y1"])
         ws = await msg({"type": "job_start"})
-        assert "origin" in ws.sent[0]["message"] and http_module._runner_task is None
+        assert ("Place the job" in ws.sent[0]["message"] or "not placed" in ws.sent[0]["message"]) and http_module._runner_task is None
 
     async def test_building_job_goes_to_start_point_first(self, env):
         comm, transport, state = env
@@ -371,4 +371,4 @@ class TestRepositionWorkflow:
         transport.status_reply = IDLE_STATUS
         await wait_for(lambda: state.grbl_state == "Idle", timeout=2.0)
         ws = await msg({"type": "confirm_reposition", "lift": 1})
-        assert "origin" in ws.sent[0]["message"]
+        assert ("Place the job" in ws.sent[0]["message"] or "not placed" in ws.sent[0]["message"])

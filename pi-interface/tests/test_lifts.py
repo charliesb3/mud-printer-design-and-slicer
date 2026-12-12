@@ -493,7 +493,7 @@ class TestHandlerRules:
         comm, transport, state, job = handler_env
         ws = FakeWS()
         await http_module._handle_message({"type": "confirm_reposition", "lift": 1}, ws)
-        assert job.state == "awaiting_reposition" and "origin" in ws.sent[0]["message"]
+        assert job.state == "awaiting_reposition" and ("Place the job" in ws.sent[0]["message"] or "not placed" in ws.sent[0]["message"])
 
     async def test_console_blocked_while_awaiting(self, handler_env):
         comm, transport, state, job = handler_env

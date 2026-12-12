@@ -454,7 +454,7 @@ class TestOutline:
     async def test_needs_origin_and_job(self, env):
         comm, transport, state = env
         ws = await msg({"type": "outline"})
-        assert "origin" in ws.sent[0]["message"]
+        assert ("Place the job" in ws.sent[0]["message"] or "not placed" in ws.sent[0]["message"])
         await msg({"type": "set_origin"})
         ws = await msg({"type": "outline"})
         assert "job" in ws.sent[0]["message"]

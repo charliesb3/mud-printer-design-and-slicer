@@ -593,7 +593,7 @@ async def esp32_set_switches(request: Request):
         _last = {"action": "switches", "ok": True, "on": on,
                  "message": ("Limit switches ON. The machine homes and squares before every lift."
                              if on else
-                             "Limit switches OFF. No homing: jog to the origin and press Set origin here.")}
+                             "Limit switches OFF. No homing: jog to where the job should start and hold Start point here.")}
         return _last
     finally:
         _busy = None

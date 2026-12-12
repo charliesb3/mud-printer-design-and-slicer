@@ -126,7 +126,7 @@ class TestPreflight:
         f.write_text(json.dumps(doc))
         p = profile(x_extent=100, y_extent=100)
         pf = job_preflight(loaded(f, p), p)
-        assert statuses(pf)["x"] == "warn" and not pf["blocking"] and "print origin" in pf["checks"][0]["message"]
+        assert statuses(pf)["x"] == "warn" and not pf["blocking"] and "start point" in pf["checks"][0]["message"]
 
     def test_designer_claim_cannot_override(self):
         p = profile(x_extent=30, y_extent=120, max_build_z=100)

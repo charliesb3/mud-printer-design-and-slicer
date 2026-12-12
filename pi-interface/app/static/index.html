@@ -93,7 +93,7 @@
       <button id="alarm-close" class="alarm-x" title="Close">✕</button></div>
     <p id="alarm-detail"></p>
     <p class="alarm-hint">Unlock clears the alarm so you can jog. It doesn't fix the cause: if a limit switch
-      is still pressed, jog away from it, and set the origin or home again before printing.</p>
+      is still pressed, jog away from it, and home again (or hold Start point here) before printing.</p>
     <p id="alarm-result" class="alarm-result" hidden></p>
     <button id="alarm-unlock" class="alarm-unlock">Clear alarm (Unlock)</button>
     <button id="alarm-reset" class="alarm-reset">Restart controller</button>
@@ -146,7 +146,7 @@
       <div class="reposition-detail" id="reposition-detail" hidden></div>
       <p class="reposition-note">
         Nothing of the next lift is sent until the reposition is confirmed here
-        or on any other connected screen. You may jog and <b>Set origin</b> again
+        or on any other connected screen. You may jog and hold <b>Start point here</b> again
         (and Prime) first. If this lift is still too low, raise the target lift
         height or thin the layer thickness under <b>Print parameters</b> and
         hold Apply to continue it into more layers instead.
@@ -348,18 +348,18 @@
           </button>
         </div>
         <div class="setup-status">
-          <span>Origin <b id="origin-status">Not set</b></span>
+          <span>Placed <b id="origin-status">Not set</b></span>
           <span>Prime <b id="prime-status">Not set</b></span>
           <span>Work <b id="work-pos">—</b></span>
         </div>
         <div class="controls-row setup-buttons">
-          <button class="ctrl-btn btn-setup" id="btn-home" title="Press and hold: X to its switch, then each Y to its own switch (squares the gantry). The home corner becomes the print origin.">
+          <button class="ctrl-btn btn-setup" id="btn-home" title="Press and hold: X to its switch, then each Y to its own switch (squares the gantry). Then the job is placed on the bed where you put it in the bed view.">
             <span>Home &amp; square</span><div class="hold-fill"></div>
           </button>
-          <button class="ctrl-btn btn-setup" id="btn-set-origin" title="Press and hold: the current XY becomes the print origin (work X0 Y0)">
-            <span>Set origin here</span><div class="hold-fill"></div>
+          <button class="ctrl-btn btn-setup" id="btn-set-origin" title="Press and hold: the job's start point goes where the nozzle is now (work X0 Y0)">
+            <span>Start point here</span><div class="hold-fill"></div>
           </button>
-          <button class="ctrl-btn btn-setup" id="btn-set-prime" title="The current XY becomes the prime position (relative to the origin)">Set prime here</button>
+          <button class="ctrl-btn btn-setup" id="btn-set-prime" title="The current XY becomes the prime position (relative to the start point)">Set prime here</button>
         </div>
         <div class="controls-row setup-buttons">
           <button class="ctrl-btn btn-prime" id="btn-prime" title="Press and hold: move to the prime position at jog speed">
@@ -507,7 +507,7 @@
           <div class="diag-title">Printer settings — physical envelope (configured)</div>
           <p class="est-note">This controller's own profile of the physical printer — authoritative for every job's
             preflight. Changes persist across restarts. Jobs only REPORT the machine they were prepared for; they
-            never overwrite these values. The envelope is X × Y from the print origin. Empty = not set (not checked).
+            never overwrite these values. The envelope is X × Y from the home corner. Empty = not set (not checked).
             <br><strong>Not a physical travel limit here:</strong> these dimensions do not change GRBL $130 / $131 and
             do not enable soft limits. With the ESP32, set the real travel and limits in the ESP32 panel
             ("Machine size and limits"), which also updates X and Y here.</p>
@@ -571,8 +571,8 @@
         <button class="ctrl-btn btn-setup" id="esp32-host-save">Use address</button>
       </div>
       <div class="diag-title">Limit switches</div>
-      <p class="est-note">Off (the default): no limit switches and no homing; jog to the origin and press
-        "Set origin here". On: the switches stop the machine at the ends, and it homes and squares before
+      <p class="est-note">Off (the default): no limit switches and no homing; jog to where the job should start and hold
+        "Start point here". On: the switches stop the machine at the ends, and it homes and squares before
         every lift. Turn them on only once all three are wired and each one has been tested by hand.</p>
       <div class="printer-grid">
         <label>Tablet setting</label><span id="sw-state">—</span>
