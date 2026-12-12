@@ -2451,3 +2451,21 @@ Physical machine testing pending.
   - Cause: FluidNC's web server answers /command?plain= with 503 "Try again when not moving" while in motion (http_block_during_motion). It only lets ESP800 through.
   - Fix: patch_fluidnc.py also patches src/WebUI/WebUIServer.cpp. `plain=` commands now go through isAllowedInMotion, which allows "$MUD/LIMITS" and "$ML" (a quick pin read). The tiles stay live during homing, jogs and jobs.
   - On a 503 from older firmware, the tablet falls back to the status report's Pn (Y1/Y2 merged, `moving_fallback`) instead of blanks.
+
+- 2026-12-11 (19:40 MT): Bed view and job placement, plus layout fixes (Charlie's screenshots from the Mac).
+  - **Layout.** At ≥1100 px the toolpath view owns column 3 for the whole page height: sticky, height = #main-content height via `--main-h`, and the canvas flexes so the panel never scrolls. Full-width panels (ESP32, hardware, console) now span columns 1–2 only; before, they slid under the sticky view. ESP32 panel rows wrap and buttons keep their natural width.
+  - **Bed view** (once homed, `setup.origin_in` known):
+    - Frame = inches from the home corner (machine XY 0, homing to X-/Y-).
+    - Bed = the profile's x_extent × y_extent, or a labelled dashed 120 × 120 placeholder until the size is set.
+    - 6 in grid, labelled along the top and left. Tapping shows X/Y in inches.
+    - The canvas is DPR-scaled.
+  - **Placement.**
+    - Drag the job's footprint with one finger or the mouse. Two fingers on the job turn it; elsewhere they zoom.
+    - Buttons ⟲15 / ⟳15 / ⟲90 and typed X/Y (the footprint's lower-left corner from home) and angle. Turning keeps the footprint centre fixed.
+    - "Place job here" → `POST /api/job/place {x_in, y_in, rotation_deg}`, where x_in/y_in = the print origin from home.
+    - It is refused until homed, while a job is running, and once a job has started (placement locked).
+    - Origin = `G54`, `G21`, `G10 L2 P1 X<mm> Y<mm>` (`_origin_commands`).
+  - **Rotation.** `app/jobs/placement.py rotate_lines()` turns XY (and the IJ vectors) about work 0,0, one output line per input line. It refuses G10/G92 and leaves G53/G28/G30/G4 alone. `load_job_from_file(..., rotation_deg)` applies it to flat and building jobs, so the path, bounds, outline (xy_bounds dropped when turned), preflight and streaming all see the turned moves. `job.rotation_deg` is in the job dict.
+  - `setup.homed` is set by Home & square and cleared with the origin. `AppState.origin_in()` and `setup.origin_in` give it in the state.
+  - **Changed behaviour.** Home & square (including before each lift) now re-applies the existing placement instead of resetting the origin to the home corner. The first homing still puts the origin at the home corner. Preflight checks the placed job against the bed from home (`origin_offset`).
+  - Open question: whether a placement should be saved with each job file (asked; not answered).

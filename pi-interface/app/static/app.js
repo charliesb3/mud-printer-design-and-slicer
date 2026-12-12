@@ -1479,15 +1479,32 @@ function renderHardware(s) {
   if (!(hw.events || []).length) ev.textContent = "none";
 }
 
-// ---- Live 2D toolpath view: drawn only from the loaded job's G-code (GET /api/job/path)
-const view = { jobId: null, path: null, scale: 1, cx: 0, cy: 0, fitted: false, drawnAt: 0, drag: null };
+// ---- Bed and toolpath view (2026-12-11, Charlie) ----------------------------
+// Drawn from the loaded job's G-code only (GET /api/job/path). Once the machine
+// is homed the view is the BED: inches from the home corner, a 6 in grid, the
+// job where it is placed. Tap for a position; drag the job to move it, turn it
+// with two fingers or the buttons, then "Place job here" sets the print origin
+// (POST /api/job/place). Mouse, touch and pen all use pointer events.
+const view = { jobId: null, path: null, wb: null, scale: 1, cx: 0, cy: 0, fitted: false, drawnAt: 0,
+               ptrs: new Map(), g: null, pend: null, tap: null, keepView: false, cw: 0, ch: 0 };
+const GRID_IN = 6;
+const PLACEHOLDER_BED_IN = 120;   // only drawn (labelled) until the machine size is set
 
 async function loadPath(jobId) {
-  view.jobId = jobId; view.path = null; view.fitted = false;
+  view.jobId = jobId; view.path = null; view.wb = null;
+  if (!view.keepView) view.fitted = false;
+  view.keepView = false;
   try {
     const r = await fetch("/api/job/path");
     const data = await r.json();
-    if (data.job_id === jobId) view.path = data;
+    if (data.job_id === jobId) {
+      view.path = data;
+      let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+      for (let i = 0; i < data.x.length; i++) {
+        x0 = Math.min(x0, data.x[i]); x1 = Math.max(x1, data.x[i]); y0 = Math.min(y0, data.y[i]); y1 = Math.max(y1, data.y[i]);
+      }
+      if (isFinite(x0)) view.wb = { x0, y0, x1, y1 };
+    }
   } catch (e) { /* the next state broadcast retries */ view.jobId = null; }
 }
 
@@ -1498,120 +1515,396 @@ function viewRange(s) {
   return L && L.start_line != null ? [L.start_line, L.end_line] : [0, Infinity];
 }
 
+// The bed (inches from home), or null when positions from home aren't known yet.
+function bedInfo(s) {
+  const st = s.setup || {};
+  if (!st.origin_in) return null;
+  const p = (s.machine && s.machine.profile) || {};
+  const known = !!(p.x_extent && p.y_extent);
+  return { w: known ? +p.x_extent : PLACEHOLDER_BED_IN, h: known ? +p.y_extent : PLACEHOLDER_BED_IN, known };
+}
+
+function appliedPlacement(s) {
+  const o = (s.setup && s.setup.origin_in) || [0, 0];
+  return { ox: o[0], oy: o[1], rot: (s.job && s.job.rotation_deg) || 0 };
+}
+function currentPlacement(s) { return view.pend || appliedPlacement(s); }
+function normDeg(d) { d = d % 360; return d < 0 ? d + 360 : d; }
+
+// work point (as the server has it, already turned by the applied rotation) -> frame point
+function placer(s) {
+  const a = appliedPlacement(s), c = currentPlacement(s);
+  const d = (c.rot - a.rot) * Math.PI / 180, cs = Math.cos(d), sn = Math.sin(d);
+  return (x, y) => [c.ox + cs * x - sn * y, c.oy + sn * x + cs * y];
+}
+
+// the job's footprint in the frame: polygon (turned bounds) and its axis-aligned box
+function footprint(s) {
+  if (!view.wb) return null;
+  const T = placer(s), b = view.wb;
+  const poly = [T(b.x0, b.y0), T(b.x1, b.y0), T(b.x1, b.y1), T(b.x0, b.y1)];
+  const xs = poly.map((p) => p[0]), ys = poly.map((p) => p[1]);
+  return { poly, x0: Math.min(...xs), y0: Math.min(...ys), x1: Math.max(...xs), y1: Math.max(...ys),
+           cx: (Math.min(...xs) + Math.max(...xs)) / 2, cy: (Math.min(...ys) + Math.max(...ys)) / 2 };
+}
+
+function canPlace(s) {
+  const job = s.job;
+  return !!(job && bedInfo(s) && view.wb && job.state === "ready" && !(job.current_line > 0));
+}
+
+// turn the job to `rot` degrees, keeping the middle of its footprint where it is
+function setRotation(s, rot) {
+  const fp = footprint(s);
+  const cur = { ...currentPlacement(s) };
+  cur.rot = rot;
+  view.pend = cur;
+  if (!fp) return;
+  const after = footprint(s);
+  view.pend = { ...cur, ox: cur.ox + fp.cx - after.cx, oy: cur.oy + fp.cy - after.cy };
+}
+
 function fitView(s) {
-  const P = view.path, canvas = document.getElementById("path-canvas");
-  if (!P || !P.x.length) return;
-  const [a, b] = viewRange(s);
-  let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
-  for (let i = 0; i < P.x.length; i++) {
-    if (P.line[i] < a || P.line[i] >= b) continue;
-    x0 = Math.min(x0, P.x[i]); x1 = Math.max(x1, P.x[i]); y0 = Math.min(y0, P.y[i]); y1 = Math.max(y1, P.y[i]);
+  const canvas = document.getElementById("path-canvas");
+  const bed = bedInfo(s);
+  let x0, y0, x1, y1;
+  if (bed) {
+    [x0, y0, x1, y1] = [0, 0, bed.w, bed.h];
+    const fp = footprint(s);
+    if (fp) { x0 = Math.min(x0, fp.x0); y0 = Math.min(y0, fp.y0); x1 = Math.max(x1, fp.x1); y1 = Math.max(y1, fp.y1); }
+  } else {
+    const P = view.path;
+    if (!P || !P.x.length) return;
+    const [a, b] = viewRange(s);
+    x0 = Infinity; y0 = Infinity; x1 = -Infinity; y1 = -Infinity;
+    for (let i = 0; i < P.x.length; i++) {
+      if (P.line[i] < a || P.line[i] >= b) continue;
+      x0 = Math.min(x0, P.x[i]); x1 = Math.max(x1, P.x[i]); y0 = Math.min(y0, P.y[i]); y1 = Math.max(y1, P.y[i]);
+    }
+    if (!isFinite(x0)) return;
+    const env = s.machine && s.machine.envelope;
+    if (env) { x0 = Math.min(x0, env.min_x); y0 = Math.min(y0, env.min_y); x1 = Math.max(x1, env.max_x); y1 = Math.max(y1, env.max_y); }
   }
-  if (!isFinite(x0)) return;
-  const env = s.machine && s.machine.envelope;            // the printer envelope is framed too
-  if (env) { x0 = Math.min(x0, env.min_x); y0 = Math.min(y0, env.min_y); x1 = Math.max(x1, env.max_x); y1 = Math.max(y1, env.max_y); }
   const w = Math.max(x1 - x0, 1), h = Math.max(y1 - y0, 1);
-  view.scale = 0.9 * Math.min(canvas.width / w, canvas.height / h);
+  const pad = 34;                                         // room for the grid labels
+  view.scale = Math.min((view.cw - 2 * pad) / w, (view.ch - 2 * pad) / h);
   view.cx = (x0 + x1) / 2; view.cy = (y0 + y1) / 2; view.fitted = true;
 }
 
+function sizeCanvas(canvas) {
+  const r = canvas.getBoundingClientRect(), dpr = window.devicePixelRatio || 1;
+  const w = Math.max(50, Math.round(r.width)), h = Math.max(50, Math.round(r.height));
+  if (canvas.width !== Math.round(w * dpr) || canvas.height !== Math.round(h * dpr)) {
+    canvas.width = Math.round(w * dpr); canvas.height = Math.round(h * dpr);
+  }
+  view.cw = w; view.ch = h;
+  const ctx = canvas.getContext("2d");
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  return ctx;
+}
+
+const toPx = (x, y) => [view.cw / 2 + (x - view.cx) * view.scale, view.ch / 2 - (y - view.cy) * view.scale];
+const toFrame = (px, py) => [view.cx + (px - view.cw / 2) / view.scale, view.cy - (py - view.ch / 2) / view.scale];
+const f2 = (v) => (Math.abs(v) < 0.005 ? 0 : v).toFixed(2);
+
 function renderView(s, force) {
+  if (!s) return;
   const job = s.job;
   const sec = document.getElementById("view-section");
-  sec.hidden = !(job && job.executable !== false);
+  const bed = bedInfo(s);
+  sec.hidden = !((job && job.executable !== false) || bed);
   if (sec.hidden) return;
-  if (job.job_id !== view.jobId) { loadPath(job.job_id).then(() => renderView(lastState, true)); return; }
+  if (job && job.job_id !== view.jobId) { loadPath(job.job_id).then(() => renderView(lastState, true)); return; }
+  if (!job && view.jobId) { view.jobId = null; view.path = null; view.wb = null; view.pend = null; }
   const now = Date.now();
-  if (!force && now - view.drawnAt < 400) return;          // ~2.5 Hz: light on the Pi
+  if (!force && now - view.drawnAt < 400) return;          // ~2.5 Hz: light on the tablet
   view.drawnAt = now;
-  const P = view.path, canvas = document.getElementById("path-canvas"), ctx = canvas.getContext("2d");
-  ctx.fillStyle = "#0b0b0b"; ctx.fillRect(0, 0, canvas.width, canvas.height);
-  if (!P) return;
+  const canvas = document.getElementById("path-canvas"), ctx = sizeCanvas(canvas);
+  ctx.fillStyle = "#0b0b0b"; ctx.fillRect(0, 0, view.cw, view.ch);
   if (!view.fitted) fitView(s);
-  const [a, b] = viewRange(s);
-  const done = job.current_line;
-  const X = (x) => canvas.width / 2 + (x - view.cx) * view.scale;
-  const Y = (y) => canvas.height / 2 - (y - view.cy) * view.scale;
-  // one pass per style: remaining, travel, printed (segments end at point i)
-  const styles = [
-    { test: (i) => P.kind[i] === 0 && P.line[i] >= done, color: "#555", width: 2, dash: [] },
-    { test: (i) => P.kind[i] === 1, color: "#a855f7", width: 1, dash: [6, 6] },
-    { test: (i) => P.kind[i] === 0 && P.line[i] < done, color: "#4ade80", width: 2.5, dash: [] },
-  ];
-  for (const st of styles) {
-    ctx.beginPath(); ctx.strokeStyle = st.color; ctx.lineWidth = st.width; ctx.setLineDash(st.dash);
-    for (let i = 1; i < P.x.length; i++) {
-      if (P.line[i] < a || P.line[i] >= b || P.line[i - 1] < a || !st.test(i)) continue;
-      ctx.moveTo(X(P.x[i - 1]), Y(P.y[i - 1])); ctx.lineTo(X(P.x[i]), Y(P.y[i]));
+  if (!view.fitted && bed) fitView(s);
+  const P = view.path, st = s.setup || {};
+
+  // ---- bed, 6 in grid, labels
+  if (bed) {
+    const [bx0, by1] = toPx(0, bed.h), [bx1, by0] = toPx(bed.w, 0);
+    ctx.fillStyle = "#121417"; ctx.fillRect(bx0, by1, bx1 - bx0, by0 - by1);
+    const stepPx = GRID_IN * view.scale;
+    const every = stepPx >= 30 ? 1 : stepPx >= 15 ? 2 : stepPx >= 7 ? 4 : 8;
+    ctx.lineWidth = 1; ctx.font = "11px monospace";
+    for (let k = 0; k * GRID_IN <= bed.w + 1e-6; k++) {
+      const [x] = toPx(k * GRID_IN, 0);
+      ctx.strokeStyle = k % (2 * every) === 0 ? "rgba(255,255,255,0.16)" : "rgba(255,255,255,0.07)";
+      ctx.beginPath(); ctx.moveTo(x, by1); ctx.lineTo(x, by0); ctx.stroke();
+      if (k % every === 0) { ctx.fillStyle = "#8b95a3"; ctx.textAlign = "center"; ctx.fillText(String(k * GRID_IN), x, by1 - 6); }
     }
-    ctx.stroke();
+    for (let k = 0; k * GRID_IN <= bed.h + 1e-6; k++) {
+      const [, y] = toPx(0, k * GRID_IN);
+      ctx.strokeStyle = k % (2 * every) === 0 ? "rgba(255,255,255,0.16)" : "rgba(255,255,255,0.07)";
+      ctx.beginPath(); ctx.moveTo(bx0, y); ctx.lineTo(bx1, y); ctx.stroke();
+      if (k % every === 0) { ctx.fillStyle = "#8b95a3"; ctx.textAlign = "right"; ctx.fillText(String(k * GRID_IN), bx0 - 5, y + 4); }
+    }
+    ctx.textAlign = "left";
+    ctx.strokeStyle = bed.known ? "rgba(200,206,216,0.85)" : "rgba(251,191,36,0.7)"; ctx.lineWidth = 1.5;
+    ctx.setLineDash(bed.known ? [] : [6, 5]);
+    ctx.strokeRect(bx0, by1, bx1 - bx0, by0 - by1); ctx.setLineDash([]);
+    // home corner
+    ctx.fillStyle = "#60a5fa"; ctx.beginPath(); ctx.arc(bx0, by0, 4, 0, 2 * Math.PI); ctx.fill();
+    ctx.font = "11px monospace"; ctx.fillText("home", bx0 + 6, by0 - 6);
   }
-  ctx.setLineDash([]);
-  // THIS printer's physical X × Y envelope (from the print origin) — a reference;
-  // a job reaching outside it is outlined in red. The path itself is never changed.
-  const env = s.machine && s.machine.envelope;
-  if (env) {
-    ctx.strokeStyle = "rgba(170,176,186,0.7)"; ctx.lineWidth = 1; ctx.setLineDash([4, 6]);
-    ctx.strokeRect(X(env.min_x), Y(env.max_y), X(env.max_x) - X(env.min_x), Y(env.min_y) - Y(env.max_y));
+
+  // ---- job path
+  const T = bed ? placer(s) : (x, y) => [x, y];
+  const fp = bed ? footprint(s) : null;
+  const pending = !!view.pend;
+  if (P && job) {
+    const [a, b] = viewRange(s);
+    const done = job.current_line;
+    const styles = [
+      { test: (i) => P.kind[i] === 0 && P.line[i] >= done, color: pending ? "#9a8a5a" : "#666", width: 2, dash: [] },
+      { test: (i) => P.kind[i] === 1, color: "#a855f7", width: 1, dash: [6, 6] },
+      { test: (i) => P.kind[i] === 0 && P.line[i] < done, color: "#4ade80", width: 2.5, dash: [] },
+    ];
+    for (const sty of styles) {
+      ctx.beginPath(); ctx.strokeStyle = sty.color; ctx.lineWidth = sty.width; ctx.setLineDash(sty.dash);
+      for (let i = 1; i < P.x.length; i++) {
+        if (P.line[i] < a || P.line[i] >= b || P.line[i - 1] < a || !sty.test(i)) continue;
+        const p0 = toPx(...T(P.x[i - 1], P.y[i - 1])), p1 = toPx(...T(P.x[i], P.y[i]));
+        ctx.moveTo(p0[0], p0[1]); ctx.lineTo(p1[0], p1[1]);
+      }
+      ctx.stroke();
+    }
     ctx.setLineDash([]);
-    ctx.fillStyle = "rgba(170,176,186,0.85)"; ctx.font = "11px monospace";
-    ctx.fillText(`printer ${fmtNum(env.max_x)}×${fmtNum(env.max_y)} in`, X(env.max_x) - 120, Y(env.max_y) - 6);
-    const jb = job.preflight && job.preflight.requirements && job.preflight.requirements.xy_bounds;
-    if (jb && (jb.min_x < env.min_x - 1e-4 || jb.min_y < env.min_y - 1e-4 || jb.max_x > env.max_x + 1e-4 || jb.max_y > env.max_y + 1e-4)) {
-      ctx.strokeStyle = "#f87171"; ctx.lineWidth = 2; ctx.setLineDash([8, 5]);
-      ctx.strokeRect(X(jb.min_x), Y(jb.max_y), X(jb.max_x) - X(jb.min_x), Y(jb.min_y) - Y(jb.max_y));
-      ctx.setLineDash([]);
-      ctx.fillStyle = "#f87171"; ctx.font = "bold 12px monospace";
-      ctx.fillText("JOB OUTSIDE THE PRINTER ENVELOPE", X(jb.min_x) + 4, Y(jb.max_y) - 8);
+  }
+
+  // ---- footprint (bed view): amber while not yet placed, red when off the bed
+  let off = false;
+  if (fp) {
+    off = fp.x0 < -1e-4 || fp.y0 < -1e-4 || fp.x1 > bed.w + 1e-4 || fp.y1 > bed.h + 1e-4;
+    ctx.strokeStyle = off ? "#f87171" : pending ? "#fbbf24" : "rgba(96,165,250,0.6)";
+    ctx.lineWidth = off || pending ? 2 : 1; ctx.setLineDash([7, 5]);
+    ctx.beginPath();
+    fp.poly.forEach((p, i) => { const q = toPx(p[0], p[1]); i ? ctx.lineTo(q[0], q[1]) : ctx.moveTo(q[0], q[1]); });
+    ctx.closePath(); ctx.stroke(); ctx.setLineDash([]);
+    if (off) {
+      const [lx, ly] = toPx(fp.x0, fp.y1);
+      ctx.fillStyle = "#f87171"; ctx.font = "bold 12px monospace"; ctx.fillText("OFF THE BED", lx + 4, ly - 8);
+    }
+  } else if (!bed && job) {
+    // not homed: the printer envelope from the print origin, as before
+    const env = s.machine && s.machine.envelope;
+    if (env) {
+      const [ex0, ey1] = toPx(env.min_x, env.max_y), [ex1, ey0] = toPx(env.max_x, env.min_y);
+      ctx.strokeStyle = "rgba(170,176,186,0.7)"; ctx.lineWidth = 1; ctx.setLineDash([4, 6]);
+      ctx.strokeRect(ex0, ey1, ex1 - ex0, ey0 - ey1); ctx.setLineDash([]);
     }
   }
-  // work origin — blue crosshair
-  ctx.strokeStyle = "#60a5fa"; ctx.lineWidth = 1;
-  ctx.beginPath(); ctx.moveTo(X(0) - 8, Y(0)); ctx.lineTo(X(0) + 8, Y(0)); ctx.moveTo(X(0), Y(0) - 8); ctx.lineTo(X(0), Y(0) + 8); ctx.stroke();
-  ctx.fillStyle = "#60a5fa"; ctx.font = "11px monospace";
-  ctx.fillText("origin (0, 0)", X(0) + 10, Y(0) + 4);
 
-  // Start point of the toolpath (first commanded motion). Amber ringed
-  // marker + label. Added after the twelfth-pass incident so the operator
-  // can see where the first move will go BEFORE pressing Start.
-  const fm = job.first_motion;
-  if (fm && typeof fm.x_in === "number" && typeof fm.y_in === "number") {
-    const sx = X(fm.x_in), sy = Y(fm.y_in);
-    ctx.strokeStyle = "#fbbf24"; ctx.lineWidth = 2.5;
-    ctx.beginPath(); ctx.arc(sx, sy, 10, 0, 2 * Math.PI); ctx.stroke();
-    ctx.beginPath(); ctx.arc(sx, sy, 4, 0, 2 * Math.PI); ctx.fillStyle = "#fbbf24"; ctx.fill();
-    ctx.fillStyle = "#fbbf24"; ctx.font = "bold 11px monospace";
-    ctx.fillText(`start (${fm.x_in.toFixed(2)}, ${fm.y_in.toFixed(2)})`, sx + 14, sy + 4);
+  // ---- print origin and start point
+  if (job) {
+    const [ox, oy] = toPx(...T(0, 0));
+    ctx.strokeStyle = "#60a5fa"; ctx.lineWidth = 1.5;
+    ctx.beginPath(); ctx.moveTo(ox - 8, oy); ctx.lineTo(ox + 8, oy); ctx.moveTo(ox, oy - 8); ctx.lineTo(ox, oy + 8); ctx.stroke();
+    ctx.fillStyle = "#60a5fa"; ctx.font = "11px monospace";
+    ctx.fillText("print origin", ox + 10, oy + 14);
+    const fm = job.first_motion;
+    if (fm && typeof fm.x_in === "number" && typeof fm.y_in === "number") {
+      const [sx, sy] = toPx(...T(fm.x_in, fm.y_in));
+      ctx.strokeStyle = "#fbbf24"; ctx.lineWidth = 2.5;
+      ctx.beginPath(); ctx.arc(sx, sy, 9, 0, 2 * Math.PI); ctx.stroke();
+      ctx.beginPath(); ctx.arc(sx, sy, 3.5, 0, 2 * Math.PI); ctx.fillStyle = "#fbbf24"; ctx.fill();
+      ctx.font = "bold 11px monospace";
+      ctx.fillText("start", sx + 13, sy + 4);
+    }
   }
 
-  // nozzle (work coordinates, inches) — only when the origin is established
-  const st = s.setup || {};
-  if (st.work_x != null) {
-    ctx.fillStyle = "#f87171"; ctx.beginPath(); ctx.arc(X(st.work_x), Y(st.work_y), 6, 0, 2 * Math.PI); ctx.fill();
+  // ---- nozzle
+  if (bed && st.homed) {
+    const [nx, ny] = toPx(s.x_in, s.y_in);
+    ctx.fillStyle = "#f87171"; ctx.beginPath(); ctx.arc(nx, ny, 6, 0, 2 * Math.PI); ctx.fill();
+  } else if (!bed && st.work_x != null) {
+    const [nx, ny] = toPx(st.work_x, st.work_y);
+    ctx.fillStyle = "#f87171"; ctx.beginPath(); ctx.arc(nx, ny, 6, 0, 2 * Math.PI); ctx.fill();
   }
-  document.getElementById("view-note").textContent =
-    (st.work_x == null ? "Nozzle position appears once the print origin is set. " : "") +
-    (P.decimated ? `Simplified view (${P.points} moves). ` : "") +
-    "Drawn from the loaded job's G-code only (work coordinates, inches).";
+
+  // ---- tapped point
+  if (view.tap) {
+    const [tx, ty] = toPx(view.tap[0], view.tap[1]);
+    ctx.strokeStyle = "#e5e7eb"; ctx.lineWidth = 1.5;
+    ctx.beginPath(); ctx.moveTo(tx - 10, ty); ctx.lineTo(tx + 10, ty); ctx.moveTo(tx, ty - 10); ctx.lineTo(tx, ty + 10); ctx.stroke();
+    const label = `X ${f2(view.tap[0])}  Y ${f2(view.tap[1])} in` + (bed ? "" : " (from the print origin)");
+    ctx.font = "bold 13px monospace";
+    const w = ctx.measureText(label).width + 12;
+    const lx = Math.min(tx + 12, view.cw - w - 4), ly = Math.max(ty - 28, 4);
+    ctx.fillStyle = "rgba(17,24,39,0.92)"; ctx.fillRect(lx, ly, w, 22);
+    ctx.fillStyle = "#e5e7eb"; ctx.fillText(label, lx + 6, ly + 15);
+  }
+
+  updatePlaceControls(s, fp, off);
+  const note = [];
+  if (bed && !bed.known) note.push(`Machine size not set: the bed is a ${PLACEHOLDER_BED_IN} × ${PLACEHOLDER_BED_IN} in placeholder (set it in ESP32 settings > Machine size).`);
+  if (!bed) note.push(st.work_x == null ? "Home & square to see the bed and place the job (positions are then inches from the home corner)."
+                                        : "Positions are from the print origin. Home & square to see the bed and place the job.");
+  if (P && P.decimated) note.push(`Simplified view (${P.points} moves).`);
+  if (!job) note.push("Load a job to place it on the bed.");
+  note.push("Tap anywhere for its position.");
+  document.getElementById("view-note").textContent = note.join(" ");
+}
+
+function updatePlaceControls(s, fp, off) {
+  const row = document.getElementById("place-row"), note = document.getElementById("place-note");
+  const bed = bedInfo(s), job = s.job;
+  row.hidden = !(bed && job);
+  if (row.hidden) { note.textContent = ""; return; }
+  const can = canPlace(s), cur = currentPlacement(s);
+  const setv = (id, v) => { const el = document.getElementById(id); if (document.activeElement !== el) el.value = v; el.disabled = !can; };
+  if (fp) { setv("place-x", f2(fp.x0)); setv("place-y", f2(fp.y0)); }
+  setv("place-rot", String(Math.round(normDeg(cur.rot) * 100) / 100));
+  for (const id of ["place-ccw", "place-cw", "place-90"]) document.getElementById(id).disabled = !can;
+  const apply = document.getElementById("place-apply");
+  apply.disabled = !can || !view.pend;
+  apply.classList.toggle("pending", !!view.pend);
+  document.getElementById("place-undo").disabled = !view.pend;
+  note.className = off ? "warn" : "";
+  if (!can && job.current_line > 0) note.textContent = "This job has started, so its place on the bed is locked.";
+  else if (!can && job.state !== "ready") note.textContent = "Placement is locked while the job is running.";
+  else if (view.pend) note.textContent = (off ? "Part of the job is off the bed. " : "") +
+    "Not placed yet: tap \"Place job here\" to move the print origin there (the machine doesn't move).";
+  else note.textContent = (off ? "Part of the job is off the bed. " : "") +
+    "Drag the job to move it, turn it with two fingers or the buttons. X / Y = the job's lower-left corner from home.";
+}
+
+async function applyPlacement() {
+  const s = lastState, cur = currentPlacement(s), note = document.getElementById("place-note");
+  note.className = ""; note.textContent = "Placing…";
+  try {
+    const r = await fetch("/api/job/place", {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ x_in: cur.ox, y_in: cur.oy, rotation_deg: normDeg(cur.rot) }),
+    });
+    const d = await r.json();
+    if (d.success) { view.pend = null; view.keepView = true; note.textContent = "Placed."; }
+    else { note.className = "warn"; note.textContent = d.error || "Couldn't place the job."; }
+  } catch (e) {
+    note.className = "warn"; note.textContent = `Couldn't place the job: ${e}`;
+  }
+  renderView(lastState, true);
 }
 
 function attachView() {
   const canvas = document.getElementById("path-canvas");
+  const main = document.getElementById("main-content");
+  const setMainH = () => {
+    document.documentElement.style.setProperty("--main-h", main.clientHeight + "px");
+    renderView(lastState, true);
+  };
+  try { new ResizeObserver(setMainH).observe(main); } catch (_) { window.addEventListener("resize", setMainH); }
+  try { new ResizeObserver(() => renderView(lastState, true)).observe(canvas); } catch (_) { /* resize event above */ }
+  setMainH();
+
   const zoom = (f) => { view.scale *= f; renderView(lastState, true); };
   document.getElementById("view-zoom-in").addEventListener("click", () => zoom(1.4));
   document.getElementById("view-zoom-out").addEventListener("click", () => zoom(1 / 1.4));
   document.getElementById("view-fit").addEventListener("click", () => { view.fitted = false; renderView(lastState, true); });
   document.getElementById("view-all").addEventListener("change", () => { view.fitted = false; renderView(lastState, true); });
-  canvas.addEventListener("pointerdown", (e) => { view.drag = { x: e.clientX, y: e.clientY }; canvas.setPointerCapture(e.pointerId); });
-  canvas.addEventListener("pointermove", (e) => {
-    if (!view.drag) return;
-    const k = canvas.width / canvas.getBoundingClientRect().width;
-    view.cx -= (e.clientX - view.drag.x) * k / view.scale;
-    view.cy += (e.clientY - view.drag.y) * k / view.scale;
-    view.drag = { x: e.clientX, y: e.clientY };
-    renderView(lastState, true);
+
+  // placement controls
+  const turn = (d) => { if (canPlace(lastState)) { setRotation(lastState, currentPlacement(lastState).rot + d); renderView(lastState, true); } };
+  document.getElementById("place-ccw").addEventListener("click", () => turn(15));
+  document.getElementById("place-cw").addEventListener("click", () => turn(-15));
+  document.getElementById("place-90").addEventListener("click", () => turn(90));
+  document.getElementById("place-apply").addEventListener("click", applyPlacement);
+  document.getElementById("place-undo").addEventListener("click", () => { view.pend = null; renderView(lastState, true); });
+  const fieldMove = (axis) => (e) => {
+    const s = lastState, fp = footprint(s), v = parseFloat(e.target.value);
+    if (!fp || !isFinite(v) || !canPlace(s)) return;
+    const cur = { ...currentPlacement(s) };
+    if (axis === "x") cur.ox += v - fp.x0; else cur.oy += v - fp.y0;
+    view.pend = cur; renderView(s, true);
+  };
+  document.getElementById("place-x").addEventListener("change", fieldMove("x"));
+  document.getElementById("place-y").addEventListener("change", fieldMove("y"));
+  document.getElementById("place-rot").addEventListener("change", (e) => {
+    const v = parseFloat(e.target.value);
+    if (isFinite(v) && canPlace(lastState)) { setRotation(lastState, v); renderView(lastState, true); }
   });
-  const end = () => { view.drag = null; };
+
+  // pointer gestures: one finger drags the job (or pans), two fingers turn the job (or zoom), a tap reads a position
+  const local = (e) => { const r = canvas.getBoundingClientRect(); return [e.clientX - r.left, e.clientY - r.top]; };
+  const inside = (pt, poly) => {
+    let c = false;
+    for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
+      const [xi, yi] = poly[i], [xj, yj] = poly[j];
+      if ((yi > pt[1]) !== (yj > pt[1]) && pt[0] < (xj - xi) * (pt[1] - yi) / (yj - yi) + xi) c = !c;
+    }
+    return c;
+  };
+  const onJob = (px, py) => {
+    const s = lastState, fp = s && bedInfo(s) && footprint(s);
+    if (!fp || !canPlace(s)) return false;
+    const pt = toFrame(px, py), m = 6 / view.scale;      // a little slack around the outline
+    const grown = fp.poly.map(([x, y]) => [x + Math.sign(x - fp.cx) * m, y + Math.sign(y - fp.cy) * m]);
+    return inside(pt, grown);
+  };
+  const two = () => { const [a, b] = [...view.ptrs.values()]; return { a, b,
+    ang: Math.atan2(b[1] - a[1], b[0] - a[0]), dist: Math.hypot(b[0] - a[0], b[1] - a[1]) }; };
+
+  canvas.addEventListener("pointerdown", (e) => {
+    canvas.setPointerCapture(e.pointerId);
+    const p = local(e);
+    view.ptrs.set(e.pointerId, p);
+    if (view.ptrs.size === 1) {
+      const job = onJob(p[0], p[1]);
+      view.g = { kind: job ? "move" : "pan", start: p, last: p, moved: false,
+                 startPl: { ...currentPlacement(lastState) }, startFrame: toFrame(p[0], p[1]) };
+    } else if (view.ptrs.size === 2) {
+      const t = two(), mid = [(t.a[0] + t.b[0]) / 2, (t.a[1] + t.b[1]) / 2];
+      const job = (view.g && view.g.kind === "move") || onJob(mid[0], mid[1]);
+      view.g = { kind: job ? "turn" : "pinch", ang: t.ang, dist: t.dist, moved: true,
+                 rot0: currentPlacement(lastState).rot };
+    }
+  });
+  canvas.addEventListener("pointermove", (e) => {
+    if (!view.ptrs.has(e.pointerId) || !view.g) return;
+    const p = local(e);
+    view.ptrs.set(e.pointerId, p);
+    const g = view.g;
+    if ((g.kind === "move" || g.kind === "pan") && view.ptrs.size === 1) {
+      if (Math.hypot(p[0] - g.start[0], p[1] - g.start[1]) > 6) g.moved = true;
+      if (!g.moved) return;
+      if (g.kind === "move") {
+        const f = toFrame(p[0], p[1]);
+        view.pend = { ...g.startPl, ox: g.startPl.ox + f[0] - g.startFrame[0], oy: g.startPl.oy + f[1] - g.startFrame[1] };
+      } else {
+        view.cx -= (p[0] - g.last[0]) / view.scale;
+        view.cy += (p[1] - g.last[1]) / view.scale;
+      }
+      g.last = p;
+      renderView(lastState, true);
+    } else if (view.ptrs.size === 2 && (g.kind === "turn" || g.kind === "pinch")) {
+      const t = two();
+      if (g.kind === "turn") {
+        let d = -(t.ang - g.ang) * 180 / Math.PI;          // screen Y points down
+        d = Math.round(d);                                  // whole degrees
+        setRotation(lastState, g.rot0 + d);
+      } else if (g.dist > 0) {
+        view.scale *= t.dist / g.dist; g.dist = t.dist;
+      }
+      renderView(lastState, true);
+    }
+  });
+  const end = (e) => {
+    if (!view.ptrs.has(e.pointerId)) return;
+    const g = view.g;
+    if (g && !g.moved && view.ptrs.size === 1 && e.type === "pointerup") {
+      const p = view.ptrs.get(e.pointerId);
+      view.tap = toFrame(p[0], p[1]);
+      renderView(lastState, true);
+    }
+    view.ptrs.delete(e.pointerId);
+    if (view.ptrs.size === 0) view.g = null;
+    else if (view.ptrs.size === 1 && g && (g.kind === "turn" || g.kind === "pinch")) view.g = { kind: "done", moved: true };
+  };
   canvas.addEventListener("pointerup", end);
   canvas.addEventListener("pointercancel", end);
   canvas.addEventListener("wheel", (e) => { e.preventDefault(); zoom(e.deltaY < 0 ? 1.15 : 1 / 1.15); }, { passive: false });

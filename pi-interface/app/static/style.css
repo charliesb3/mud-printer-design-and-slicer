@@ -710,10 +710,17 @@ html, body {
 .job-meta { margin-bottom: 4px; }
 
 @media (min-width: 1100px) {
-  #main-content { display: grid; align-items: start;
-                  grid-template-columns: minmax(300px, 380px) minmax(270px, 330px) minmax(0, 1fr); }
-  .span-all { grid-column: 1 / -1; }
-  .col-view { position: sticky; top: 0; }
+  /* The toolpath view owns the right column top to bottom and stays in view
+     while the left two columns scroll; full-width panels (ESP32, hardware,
+     console) stay in the left two columns so nothing slides under the view. */
+  #main-content { display: grid; align-items: start; row-gap: 0;
+                  grid-template-columns: minmax(300px, 380px) minmax(270px, 330px) minmax(0, 1fr);
+                  grid-template-rows: repeat(7, auto); }
+  #main-content > * { margin-bottom: 8px; }
+  .span-all { grid-column: 1 / 3; }
+  .col-view { grid-column: 3; grid-row: 1 / 8; position: sticky; top: 0;
+              height: calc(var(--main-h, 100vh) - 16px); }
+  .col-view #view-section { height: 100%; }
 }
 @media (min-width: 760px) and (max-width: 1099px) {
   #main-content { display: grid; align-items: start; grid-template-columns: 1fr 1fr; }
@@ -737,8 +744,21 @@ html, body {
 .jog-pad { max-height: 190px; max-width: 270px; gap: 6px; }
 .jog-btn, .z-btn { min-height: 52px; font-size: 1.15em; }
 
-/* Toolpath view: the right area */
-#path-canvas { aspect-ratio: 5 / 4; }
+/* Toolpath / bed view: a fixed-size panel; the canvas takes the space left
+   after the buttons, so nothing inside the panel scrolls */
+#view-section { display: flex; flex-direction: column; min-height: 0; }
+#path-canvas { aspect-ratio: auto; flex: 1 1 auto; min-height: 0; height: min(62vh, 640px); width: 100%; }
+@media (min-width: 1100px) { #path-canvas { height: auto; } }
+.view-row, .place-row, #view-note, #place-note { flex: none; }
+.place-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; margin-top: 6px; font-size: 0.85em; }
+.place-row label { display: flex; align-items: center; gap: 4px; }
+.place-row input { width: 72px; min-height: 40px; font-size: 1em; padding: 4px 6px; background: var(--surface2);
+                   color: var(--text); border: 1px solid var(--border); border-radius: 6px; }
+.place-row .place-apply { background: #1e3a5f; font-weight: 700; }
+.place-row .place-apply.pending { background: #b45309; }
+.place-row .view-btn:disabled { opacity: 0.35; cursor: not-allowed; }
+#place-note { font-size: 0.8em; color: var(--text-muted); margin-top: 4px; min-height: 1.1em; }
+#place-note.warn { color: var(--amber); }
 .section-title .mark-line { margin: 0 0 0 auto; text-transform: none; letter-spacing: 0; font-weight: 600; }
 
 /* Progress: compact */
@@ -1205,3 +1225,8 @@ button { -webkit-touch-callout: none; -webkit-user-select: none; user-select: no
 .saved-job button { flex: none; width: auto; min-width: 0; min-height: 44px; padding: 0 16px; border: none; border-radius: 8px;
   background: var(--btn-bg); color: var(--text); font-weight: 600; }
 .saved-job .saved-job-delete { background: transparent; color: var(--red); }
+
+/* ESP32 panel: rows wrap inside the panel; buttons keep their natural width (2026-12-11) */
+#esp32-panel .controls-row.compact { flex-wrap: wrap; }
+#esp32-panel .controls-row.compact .ctrl-btn { flex: 0 1 auto; min-width: 150px; padding: 8px 16px; }
+#esp32-panel .controls-row.compact input { flex: 1 1 160px; min-width: 0; max-width: 280px; min-height: 44px; }

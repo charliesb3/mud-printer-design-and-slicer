@@ -25,14 +25,18 @@ def _f(v: float) -> str:
     return f"{v:.4f}".rstrip("0").rstrip(".")
 
 
-def _size_check(axis: str, lo: float, hi: float, limit: Optional[float]) -> dict:
+def _size_check(axis: str, lo: float, hi: float, limit: Optional[float], offset: Optional[float] = None) -> dict:
+    """offset: where the print origin sits from the home corner (placed after homing), if known."""
     A, size = axis.upper(), round(hi - lo, 4)
     c = {"id": axis, "required": size, "limit": limit, "bounds": [round(lo, 4), round(hi, 4)]}
     if limit is None:
         c.update(status="unchecked", message=f"{A}: printable {A} is not set in this printer's profile — not checked.")
     elif size > limit + TOL:
         c.update(status="fail", message=f"{A}: the job spans {_f(size)} in; this printer's {A} is {_f(limit)} in.")
-    elif lo < -TOL or hi > limit + TOL:
+    elif offset is not None and (lo + offset < -TOL or hi + offset > limit + TOL):
+        c.update(status="warn", message=f"{A}: the job fits ({_f(size)} of {_f(limit)} in) but where it is placed it runs "
+                                        f"{_f(lo + offset)} – {_f(hi + offset)} in from the home corner, off the bed — move it so it fits.")
+    elif offset is None and (lo < -TOL or hi > limit + TOL):
         c.update(status="warn", message=f"{A}: the job fits ({_f(size)} of {_f(limit)} in) but lies at {_f(lo)} – {_f(hi)} in "
                                         f"from the print origin, outside the envelope placed there — set the origin so it fits.")
     else:
@@ -76,13 +80,14 @@ def job_requirements(job) -> dict:
     return {"xy_bounds": b, "building_height": building, "max_lift_height": lift_need}
 
 
-def job_preflight(job, profile: dict) -> dict:
+def job_preflight(job, profile: dict, origin_offset: Optional[tuple] = None) -> dict:
     req = job_requirements(job)
     checks = []
     b = req["xy_bounds"]
     if b:
-        checks.append(_size_check("x", b["min_x"], b["max_x"], profile.get("x_extent")))
-        checks.append(_size_check("y", b["min_y"], b["max_y"], profile.get("y_extent")))
+        ox, oy = origin_offset if origin_offset else (None, None)
+        checks.append(_size_check("x", b["min_x"], b["max_x"], profile.get("x_extent"), ox))
+        checks.append(_size_check("y", b["min_y"], b["max_y"], profile.get("y_extent"), oy))
     checks.append(_limit_check("z", "Building Z", req["building_height"], profile.get("max_build_z"),
                                "Building Z: the building reaches {r} in; this printer allows {l} in.",
                                "Building Z: {r} of {l} in."))

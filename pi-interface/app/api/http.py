@@ -88,6 +88,8 @@ import time
 from pathlib import Path
 from typing import Optional
 
+from ..jobs.motion import MM_PER_IN
+
 from fastapi import APIRouter, File, UploadFile, WebSocket, WebSocketDisconnect
 
 # Starlette raises TWO distinct exception classes on disconnect:
@@ -475,6 +477,7 @@ async def _start_job(lift_index: Optional[int] = None) -> Optional[str]:
         return f"GRBL must be Idle to start (it is {_state.grbl_state})."
     if _state and _state.setup.moving:
         return "A positioning move is in progress."
+    _current_job.origin_offset_in = _state.origin_in() if _state else None
     pf = _current_job.to_dict().get("preflight") if _current_job.printer else None
     if pf and pf.get("blocking"):
         # this printer's own check (authoritative) — whatever the job claims
@@ -824,9 +827,18 @@ async def _set_origin() -> Optional[str]:
     setup = _state.setup
     setup.origin_mpos = (_state.mpos_x, _state.mpos_y) if _state.pos_kind == "mpos" else None
     setup.origin_set = True
+    if setup.origin_mpos is None:
+        setup.homed = False          # can't say where it is from home
     setup.note = None
     log.info("Print origin set at machine XY %s", setup.origin_mpos)
     return None
+
+
+def _origin_commands(x_in: float, y_in: float) -> list:
+    """G-code that puts the print origin (G54 work XY 0) at x_in, y_in from the
+    home corner (machine XY 0). G21 makes the G10 values millimetres whatever the
+    modal units were; every job sets its own units before moving."""
+    return ["G54", "G21", f"G10 L2 P1 X{x_in * MM_PER_IN:.3f} Y{y_in * MM_PER_IN:.3f}"]
 
 
 async def _run_homing(comm, state) -> Optional[str]:
@@ -850,11 +862,13 @@ async def _run_homing(comm, state) -> Optional[str]:
                     await comm.send_command(cmd, timeout=2.0)
                 except Exception as exc:
                     log.warning("%s failed: %s", cmd, exc)
+        placed = state.origin_in()             # a placement made after an earlier homing is kept
         result = await comm.send_command(config.HOME_COMMAND, live=True)
         if result.startswith("error:"):
             return f"Homing failed: {result}. Check the limit switches."
         await comm.send_command("$$")           # read-only: learn report units ($13)
-        for cmd in ("G54", "G10 L2 P1 X0 Y0"):  # print origin = the homed corner
+        px, py = placed if placed else (0.0, 0.0)
+        for cmd in _origin_commands(px, py):    # print origin = the home corner, or where the job was placed
             result = await comm.send_command(cmd)
             if result.startswith("error:"):
                 return f"Controller refused {cmd} after homing: {result}"
@@ -867,11 +881,17 @@ async def _run_homing(comm, state) -> Optional[str]:
     if state.grbl_state != "Idle":
         return f"Homing did not finish cleanly (state {state.grbl_state}). Check the limit switches."
     setup = state.setup
-    setup.origin_mpos = (0.0, 0.0)
+    f = MM_PER_IN if state.report_units != "in" else 1.0
+    setup.origin_mpos = (px * f, py * f)
     setup.origin_set = True
+    setup.homed = True
     setup.note = None
-    state.add_event("home", "Homed and squared — the home corner is the print origin")
-    log.info("Homed; print origin = machine XY 0,0")
+    if placed:
+        state.add_event("home", f"Homed and squared; the print origin stays where the job was placed "
+                                f"({px:.2f}, {py:.2f} in from home)")
+    else:
+        state.add_event("home", "Homed and squared — the home corner is the print origin")
+    log.info("Homed; print origin = %.3f, %.3f in from home", px, py)
     return None
 
 
@@ -2116,6 +2136,63 @@ async def store_job(file: UploadFile = File(...)):
         return saved
     log.info("Job saved: %s", saved.name)
     return {"success": True, "filename": saved.name}
+
+
+@router.post("/api/job/place")
+async def place_job(body: dict):
+    """Place the loaded job on the bed (Charlie, 2026-12-11): its print origin at
+    x_in, y_in from the home corner, turned by rotation_deg (counter-clockwise,
+    about the print origin). Needs Home & square first. Works from any browser."""
+    global _current_job
+    try:
+        x_in, y_in = float(body["x_in"]), float(body["y_in"])
+        rot = float(body.get("rotation_deg", 0.0)) % 360
+    except (KeyError, TypeError, ValueError):
+        return {"success": False, "error": "Give x_in, y_in (and rotation_deg) as numbers."}
+    refusal = _setup_refusal()
+    if refusal:
+        return {"success": False, "error": refusal}
+    job = _current_job
+    if job is None:
+        return {"success": False, "error": "Load a job first."}
+    if not _state.setup.homed or _state.origin_in() is None:
+        return {"success": False, "error": "Home & square first, so the position is measured from the home corner."}
+    if job.current_line > 0 or job.completed_lift_indices or job.state not in ("ready", "stopped", "completed"):
+        return {"success": False, "error": "This job has already started printing here, so its place on the bed is "
+                                           "locked. Load it again to place it fresh."}
+    if x_in < -1000 or y_in < -1000 or x_in > 1000 or y_in > 1000:
+        return {"success": False, "error": "That position is far outside the machine."}
+    if abs(rot - (job.rotation_deg % 360)) > 1e-6:
+        if job.adjustments:
+            return {"success": False, "error": "The lifts of this job were adjusted; load it again before rotating it."}
+        rapid = getattr(job, "rapid_in_min", None)
+        try:
+            turned = await asyncio.get_running_loop().run_in_executor(
+                None, lambda: load_job_from_file(job.filepath, rapid, rot))
+        except JobFormatError as exc:
+            return {"success": False, "error": f"Can't rotate this job: {exc}"}
+        except Exception as exc:
+            return {"success": False, "error": f"Can't rotate this job: {exc}"}
+        turned.printer = job.printer
+        turned.selected_lift_index = job.selected_lift_index
+        turned.observed_layer = job.observed_layer
+        turned.target_lift = job.target_lift
+        _current_job = turned
+        _state.job = turned
+    try:
+        for cmd in _origin_commands(x_in, y_in):
+            result = await _comm.send_command(cmd)
+            if result.startswith("error:"):
+                return {"success": False, "error": f"The controller refused {cmd}: {result}"}
+    except Exception as exc:
+        return {"success": False, "error": f"Couldn't set the position: {exc}"}
+    f = MM_PER_IN if _state.report_units != "in" else 1.0
+    _state.setup.origin_mpos = (x_in * f, y_in * f)
+    _state.setup.origin_set = True
+    _state.setup.note = None
+    _state.add_event("place", f"Job placed: origin {x_in:.2f}, {y_in:.2f} in from home, turned {rot:g}°")
+    await broadcast_state()
+    return {"success": True, "x_in": x_in, "y_in": y_in, "rotation_deg": rot}
 
 
 @router.get("/api/jobs")

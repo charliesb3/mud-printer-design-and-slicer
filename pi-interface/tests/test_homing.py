@@ -61,9 +61,36 @@ async def test_home_button_sets_origin(env):
     assert ws.sent == []
     await http_module._position_task          # homing runs in the background (STOP stays live)
     assert "$H" in transport.sent_lines
-    assert "G10 L2 P1 X0 Y0" in transport.sent_lines
+    assert "G10 L2 P1 X0.000 Y0.000" in transport.sent_lines
     assert state.setup.origin_set and state.setup.origin_mpos == (0.0, 0.0)
+    assert state.setup.homed
     assert state.setup.moving is None
+
+
+async def test_place_job_sets_origin_from_home_and_homing_keeps_it(env, tmp_path):
+    from app.jobs.current_job import load_job_from_file
+    comm, transport, state = env
+    f = tmp_path / "sq.nc"
+    f.write_text("G20 G90\nG1 X1 Y0 F10\nG1 X1 Y2\n")
+    http_module._current_job = load_job_from_file(f)
+    # refused until homed
+    r = await http_module.place_job({"x_in": 12, "y_in": 2})
+    assert r["success"] is False and "Home" in r["error"]
+    await msg({"type": "home"})
+    await http_module._position_task
+    r = await http_module.place_job({"x_in": 12, "y_in": 2, "rotation_deg": 90})
+    assert r["success"] is True, r
+    assert "G10 L2 P1 X304.800 Y50.800" in transport.sent_lines
+    job = http_module._current_job
+    assert job.rotation_deg == 90
+    assert job.lines[1].startswith("G1X0Y1")          # (1, 0) turned 90° -> (0, 1)
+    ox, oy = state.origin_in()
+    assert abs(ox - 12) < 1e-9 and abs(oy - 2) < 1e-9
+    # homing again (e.g. before the next lift) keeps the placement
+    transport.sent_lines.clear()
+    await msg({"type": "home"})
+    await http_module._position_task
+    assert "G10 L2 P1 X304.800 Y50.800" in transport.sent_lines
 
 
 async def test_home_error_reported(env):

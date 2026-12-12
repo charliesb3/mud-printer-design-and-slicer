@@ -65,6 +65,9 @@ class MachineSetup:
     def __init__(self) -> None:
         self.origin_set: bool = False
         self.origin_mpos: Optional[tuple] = None    # machine position at Set Origin (report units)
+        # True after Home & square: machine XY 0 is the home corner, so positions
+        # "from home" (bed view, placement) mean something. Cleared with the origin.
+        self.homed: bool = False
         self.prime: Optional[tuple] = None          # (x, y) work coordinates, inches
         self.moving: Optional[str] = None           # "prime" while a positioning move runs
         self.note: Optional[str] = None             # why the origin was cleared / last setup error
@@ -74,6 +77,7 @@ class MachineSetup:
             self.note = f"Origin cleared: {reason}. Re-establish it with Set Origin."
         self.origin_set = False
         self.origin_mpos = None
+        self.homed = False
 
 
 class RemoteStop:
@@ -329,6 +333,15 @@ class AppState:
             return None
         return "in" if v.strip() == "1" else "mm"
 
+    def origin_in(self) -> Optional[tuple]:
+        """Where the print origin sits from the home corner (inches), once homed."""
+        units = self.report_units
+        s = self.setup
+        if not (s.homed and s.origin_set and s.origin_mpos is not None and units and self.pos_kind == "mpos"):
+            return None
+        f = 1.0 if units == "in" else 1.0 / MM_PER_IN
+        return (s.origin_mpos[0] * f, s.origin_mpos[1] * f)
+
     def work_position_in(self) -> Optional[tuple]:
         """Current XY in WORK coordinates (inches) relative to the established origin, if knowable."""
         units = self.report_units
@@ -453,7 +466,7 @@ class AppState:
             # the gantry stalls. The server also clamps.
             "jog_speed_floor_mm_min": round(config.JOG_SPEED_FLOOR_MM_MIN, 1),
             "jog_speed_floor_in_s": round(mm_min_to_in_s(config.JOG_SPEED_FLOOR_MM_MIN), 3),
-            "job": self.job.to_dict() if self.job else None,
+            "job": self._job_dict(),
             "setup": self._setup_dict(),
             "remote_stop": self.remote_stop.to_dict(),
             "stop_fault": self.stop_fault.to_dict(),
@@ -493,10 +506,19 @@ class AppState:
         hw["events"] = list(self.hw_events)
         return hw
 
+    def _job_dict(self) -> Optional[dict]:
+        if not self.job:
+            return None
+        self.job.origin_offset_in = self.origin_in()   # preflight checks the placed job against the bed
+        return self.job.to_dict()
+
     def _setup_dict(self) -> dict:
         s = self.setup
         work = self.work_position_in()
+        org = self.origin_in()
         return {
+            "homed": s.homed,
+            "origin_in": [round(org[0], 4), round(org[1], 4)] if org else None,
             "origin_set": s.origin_set,
             "prime": [round(v, 4) for v in s.prime] if s.prime else None,
             "prime_ready": bool(s.origin_set and s.prime),

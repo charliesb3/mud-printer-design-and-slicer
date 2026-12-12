@@ -145,6 +145,7 @@ class CurrentJob:
         self.waiting_s = 0.0                     # time spent awaiting frame repositions
         self.awaiting_since: Optional[float] = None
         self.adjustments: list[dict] = []        # operator lift-boundary changes (log)
+        self.rotation_deg: float = 0.0           # placement rotation applied to the XY moves
 
     @property
     def total_lines(self) -> int:
@@ -546,7 +547,8 @@ class CurrentJob:
             "progress": self.progress(),
             "outline": self.outline(),
             "first_motion": first_motion,
-            "preflight": job_preflight(self, self.printer) if self.printer else None,
+            "preflight": job_preflight(self, self.printer, getattr(self, "origin_offset_in", None)) if self.printer else None,
+            "rotation_deg": round(self.rotation_deg, 3),
             "prepared_for": self.prepared_for,
             "adjust": {"lift": self.adjustable_lift(), "candidates": self.end_candidates()}
             if self.layout.adjustable else None,
@@ -765,13 +767,33 @@ def _check_reentry(lines: list, marks: list, travel: Optional[list], where: str)
                                  f"(needs units + distance mode, then a travel with a feed)")
 
 
-def load_job_from_file(filepath: Path, rapid_in_min: Optional[float] = None) -> CurrentJob:
+def load_job_from_file(filepath: Path, rapid_in_min: Optional[float] = None,
+                       rotation_deg: float = 0.0) -> CurrentJob:
     """Read a flat G-code file or a building job and return a CurrentJob.
-    `rapid_in_min`: GRBL's max rate (in/min) if known — for G0 time estimates."""
+    `rapid_in_min`: GRBL's max rate (in/min) if known — for G0 time estimates.
+    `rotation_deg`: turn the job's XY moves about work XY 0 (placement on the bed,
+    see jobs/placement.py); every later reading of the job sees the turned moves."""
+    from .placement import RotationError, rotate_lines
     raw = filepath.read_text(encoding="utf-8", errors="replace")
+    rotated = abs(rotation_deg) % 360 > 1e-9
     if is_building_job(filepath.name, raw):
         parsed = parse_building_job(raw, filepath.name)
-        return CurrentJob(
+        if rotated:
+            allx = [line for lf in parsed["lifts"] for line in lf.lines]
+            try:
+                turned = rotate_lines(allx, rotation_deg)
+            except RotationError as exc:
+                raise JobFormatError(str(exc))
+            k = 0
+            for lf in parsed["lifts"]:
+                n = len(lf.lines)
+                lf.lines = turned[k:k + n]
+                k += n
+            parsed["xy_bounds"] = None          # the outline then uses the turned moves
+            dr = parsed.get("declared_requirements")
+            if isinstance(dr, dict) and "xy_bounds" in dr:
+                parsed["declared_requirements"] = {k2: v for k2, v in dr.items() if k2 != "xy_bounds"}
+        job = CurrentJob(
             filename=filepath.name,
             filepath=filepath,
             lifts=parsed["lifts"],
@@ -789,9 +811,19 @@ def load_job_from_file(filepath: Path, rapid_in_min: Optional[float] = None) -> 
             designer_preflight=parsed["designer_preflight"],
             declared_requirements=parsed["declared_requirements"],
         )
-    return CurrentJob(
+        job.rotation_deg = rotation_deg % 360
+        return job
+    lines = _clean_lines(raw.splitlines())
+    if rotated:
+        try:
+            lines = rotate_lines(lines, rotation_deg)
+        except RotationError as exc:
+            raise JobFormatError(str(exc))
+    job = CurrentJob(
         filename=filepath.name,
         filepath=filepath,
-        lines=_clean_lines(raw.splitlines()),
+        lines=lines,
         rapid_in_min=rapid_in_min,
     )
+    job.rotation_deg = rotation_deg % 360
+    return job
