@@ -85,6 +85,7 @@ namespace MudGuard {
     volatile uint32_t resyncs  = 0;
     volatile uint32_t glitches = 0;
     volatile uint32_t glitchesBy[3] = { 0, 0, 0 };   // per switch: X, Y1, Y2
+    volatile uint32_t released = 0;                   // motors un-held outside homing
 
     static uint32_t bitOf(int i) { return 1u << Machine::Axes::motor_bit(axis_t(SW[i].axis), motor_t(SW[i].motor)); }
     static bool     viewOf(int i) { return (Machine::Axes::posLimitMask | Machine::Axes::negLimitMask) & bitOf(i); }
@@ -161,7 +162,23 @@ namespace MudGuard {
             uint32_t t       = xTaskGetTickCount() * portTICK_PERIOD_MS;
             bool     homing  = state_is(State::Homing);
             bool     approach = homing && Machine::Homing::approach();
-            if (!homing) tripped = false;
+            if (!homing) {
+                tripped = false;
+                // Outside homing, never leave a single motor "held" at its switch.
+                // FluidNC holds a motor whose switch opens while hard limits are on
+                // and only $X releases it (and then only if hard limits are still
+                // on, and only motor 0). On the squared Y axis that left Y1 stuck
+                // while Y2 jogged, racking the gantry (Charlie, 2026-12-11). A hard
+                // limit already stops the whole machine with an alarm, so holding
+                // one motor adds nothing but the racking risk.
+                for (int i = 0; i < 3; i++) {
+                    auto lv = Machine::Stepping::limit_var(axis_t(SW[i].axis), motor_t(SW[i].motor));
+                    if (lv && *lv) {
+                        *lv = false;
+                        released = released + 1;
+                    }
+                }
+            }
             for (int i = 0; i < 3; i++) {
                 bool open = gpio_read(SW[i].pin);
                 if (open != last[i]) {                       // glitch = a change undone within 5 ms
