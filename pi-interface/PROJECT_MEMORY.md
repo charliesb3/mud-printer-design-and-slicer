@@ -2476,3 +2476,8 @@ Physical machine testing pending.
   - Code 2 opens this controller at `http://<tablet IP>:<port>/`. It prefers the address the page was loaded from, with a picker when there are several IPs.
   - The Wi-Fi name and password are typed once in the overlay. They are saved only in the tablet's data dir as `share.json` (mode 600, git-ignored). `GET /api/share` returns the SSID and the QR payload, never the password field.
   - The QR codes are generated offline by the vendored `static/vendor/qrcode.js` (Kazuhiko Arase, qrcode-generator 1.4.4, MIT).
+
+- 2026-12-11 (20:10 MT): Charlie's Mac tab still showed the old page after the tablet app was updated. A tab left open just reconnects its WebSocket to the restarted server; it never reloads the page.
+  - Fix: the state carries `ui_version`, a sha1 of the served page files computed at startup (`state.UI_VERSION`). An open tab reloads itself when the value changes, unless a jog is held.
+  - `/` and `*.html` are now served `Cache-Control: no-store`; other static files stay `no-cache`.
+  - Tabs opened before this version still need one manual reload.

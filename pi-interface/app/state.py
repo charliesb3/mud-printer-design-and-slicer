@@ -18,6 +18,25 @@ from .grbl.parser import StatusReport
 from .grbl.codes import PINS, SETTINGS, describe_alarm
 from . import machine_profile as _mp
 
+
+def _ui_version() -> str:
+    """Fingerprint of the web page files this server is serving. Open browser tabs
+    reload themselves when it changes (after an app update), so a computer or
+    phone never keeps showing an old page (Charlie, 2026-12-11)."""
+    import hashlib
+    from pathlib import Path
+    h = hashlib.sha1()
+    static = Path(__file__).parent / "static"
+    for name in ("index.html", "app.js", "esp32.js", "style.css", "remote.html"):
+        try:
+            h.update((static / name).read_bytes())
+        except OSError:
+            pass
+    return h.hexdigest()[:12]
+
+
+UI_VERSION = _ui_version()
+
 if TYPE_CHECKING:
     from .jobs.current_job import CurrentJob
 
@@ -440,6 +459,7 @@ class AppState:
 
         return {
             "type": "state",
+            "ui_version": UI_VERSION,
             "connected": self.connected,
             "grbl_state": self.grbl_state,
             "alarm": self.alarm_info(),

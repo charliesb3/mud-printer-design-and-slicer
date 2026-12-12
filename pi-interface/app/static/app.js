@@ -142,6 +142,15 @@ function jobActive(s) {
 let lastState = {};
 
 function handleState(s) {
+  // The page files changed on the server (an app update): reload so this
+  // computer / phone shows the new page, not a stale saved copy.
+  if (s.ui_version) {
+    if (window.__uiVersion && window.__uiVersion !== s.ui_version && !jogActive) {
+      location.reload();
+      return;
+    }
+    window.__uiVersion = s.ui_version;
+  }
   lastState = s;
 
   // Connection badge
