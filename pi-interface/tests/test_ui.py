@@ -249,7 +249,7 @@ class TestHardwareUI:
         # The amber start-marker code uses the first_motion fields.
         assert "job.first_motion" in js
         # Explicit ring + label at the start point.
-        assert "ctx.arc(sx, sy, 10" in js and 'fillText(`start (' in js
+        assert "ctx.arc(sx, sy, 9" in js and 'fillText("start"' in js
 
     def test_remote_last_activity_shown(self, tree):
         js = (STATIC / "app.js").read_text()
