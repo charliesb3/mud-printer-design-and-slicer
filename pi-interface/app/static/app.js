@@ -1527,14 +1527,14 @@ function viewRange(s) {
 // The bed (inches from home), or null when positions from home aren't known yet.
 function bedInfo(s) {
   const st = s.setup || {};
-  if (!st.origin_in) return null;
+  if (!st.bed_origin_in) return null;
   const p = (s.machine && s.machine.profile) || {};
   const known = !!(p.x_extent && p.y_extent);
   return { w: known ? +p.x_extent : PLACEHOLDER_BED_IN, h: known ? +p.y_extent : PLACEHOLDER_BED_IN, known };
 }
 
 function appliedPlacement(s) {
-  const o = (s.setup && s.setup.origin_in) || [0, 0];
+  const o = (s.setup && s.setup.bed_origin_in) || [0, 0];
   return { ox: o[0], oy: o[1], rot: (s.job && s.job.rotation_deg) || 0 };
 }
 function currentPlacement(s) { return view.pend || appliedPlacement(s); }
@@ -1559,7 +1559,7 @@ function footprint(s) {
 
 function canPlace(s) {
   const job = s.job;
-  return !!(job && bedInfo(s) && view.wb && job.state === "ready" && !(job.current_line > 0));
+  return !!(job && bedInfo(s) && view.wb && ["ready", "stopped", "completed"].includes(job.state) && !(job.current_line > 0));
 }
 
 // turn the job to `rot` degrees, keeping the middle of its footprint where it is
@@ -1752,8 +1752,8 @@ function renderView(s, force) {
   updatePlaceControls(s, fp, off);
   const note = [];
   if (bed && !bed.known) note.push(`Machine size not set: the bed is a ${PLACEHOLDER_BED_IN} × ${PLACEHOLDER_BED_IN} in placeholder (set it in ESP32 settings > Machine size).`);
-  if (!bed) note.push(st.work_x == null ? "Home & square to see the bed and place the job (positions are then inches from the home corner)."
-                                        : "Positions are from the print origin. Home & square to see the bed and place the job.");
+  if (bed && st.placement_pending) note.push("Not homed yet: the placement shown is applied at Home & square." +
+    (st.origin_set ? " Until then the job prints from the origin you set by hand." : ""));
   if (P && P.decimated) note.push(`Simplified view (${P.points} moves).`);
   if (!job) note.push("Load a job to place it on the bed.");
   note.push("Tap anywhere for its position.");
@@ -1778,7 +1778,9 @@ function updatePlaceControls(s, fp, off) {
   if (!can && job.current_line > 0) note.textContent = "This job has started, so its place on the bed is locked.";
   else if (!can && job.state !== "ready") note.textContent = "Placement is locked while the job is running.";
   else if (view.pend) note.textContent = (off ? "Part of the job is off the bed. " : "") +
-    "Not placed yet: tap \"Place job here\" to move the print origin there (the machine doesn't move).";
+    (s.setup && s.setup.placement_pending
+      ? "Not placed yet: tap \"Place job here\". It takes effect at Home & square."
+      : "Not placed yet: tap \"Place job here\" to move the print origin there (the machine doesn't move).");
   else note.textContent = (off ? "Part of the job is off the bed. " : "") +
     "Drag the job to move it, turn it with two fingers or the buttons. X / Y = the job's lower-left corner from home.";
 }
@@ -1792,7 +1794,7 @@ async function applyPlacement() {
       body: JSON.stringify({ x_in: cur.ox, y_in: cur.oy, rotation_deg: normDeg(cur.rot) }),
     });
     const d = await r.json();
-    if (d.success) { view.pend = null; view.keepView = true; note.textContent = "Placed."; }
+    if (d.success) { view.pend = null; view.keepView = true; note.textContent = d.pending ? "Placement saved: Home & square to apply it." : "Placed."; }
     else { note.className = "warn"; note.textContent = d.error || "Couldn't place the job."; }
   } catch (e) {
     note.className = "warn"; note.textContent = `Couldn't place the job: ${e}`;

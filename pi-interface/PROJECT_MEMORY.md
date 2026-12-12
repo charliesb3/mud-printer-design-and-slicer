@@ -2481,3 +2481,8 @@ Physical machine testing pending.
   - Fix: the state carries `ui_version`, a sha1 of the served page files computed at startup (`state.UI_VERSION`). An open tab reloads itself when the value changes, unless a jog is held.
   - `/` and `*.html` are now served `Cache-Control: no-store`; other static files stay `no-cache`.
   - Tabs opened before this version still need one manual reload.
+
+- 2026-12-11 (20:15 MT): The bed view and placement no longer wait for homing. Charlie updated the app, which reset `homed`, and saw no bed.
+  - `setup.bed_origin_in` is the real origin from home once homed. Before that it is the planned placement (default 0,0), with `placement_pending` set.
+  - "Place job here" before homing applies the rotation now and stores `setup.planned_place`. No G-code is sent; the next Home & square applies it and then clears it.
+  - Note: until homed, a job still prints from a hand-set origin, and the view says so.

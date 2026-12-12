@@ -87,6 +87,9 @@ class MachineSetup:
         # True after Home & square: machine XY 0 is the home corner, so positions
         # "from home" (bed view, placement) mean something. Cleared with the origin.
         self.homed: bool = False
+        # Placement chosen before homing (inches from home): applied by the next
+        # Home & square. Kept when the origin is cleared.
+        self.planned_place: Optional[tuple] = None
         self.prime: Optional[tuple] = None          # (x, y) work coordinates, inches
         self.moving: Optional[str] = None           # "prime" while a positioning move runs
         self.note: Optional[str] = None             # why the origin was cleared / last setup error
@@ -539,6 +542,11 @@ class AppState:
         return {
             "homed": s.homed,
             "origin_in": [round(org[0], 4), round(org[1], 4)] if org else None,
+            # where the bed view draws the print origin: the real one once homed,
+            # else the placement waiting for Home & square (default the home corner)
+            "bed_origin_in": ([round(org[0], 4), round(org[1], 4)] if org else
+                              [round(v, 4) for v in (s.planned_place or (0.0, 0.0))]),
+            "placement_pending": org is None,
             "origin_set": s.origin_set,
             "prime": [round(v, 4) for v in s.prime] if s.prime else None,
             "prime_ready": bool(s.origin_set and s.prime),

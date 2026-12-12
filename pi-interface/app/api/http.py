@@ -862,7 +862,8 @@ async def _run_homing(comm, state) -> Optional[str]:
                     await comm.send_command(cmd, timeout=2.0)
                 except Exception as exc:
                     log.warning("%s failed: %s", cmd, exc)
-        placed = state.origin_in()             # a placement made after an earlier homing is kept
+        # a placement made after an earlier homing is kept; one planned before homing is applied now
+        placed = state.origin_in() or state.setup.planned_place
         result = await comm.send_command(config.HOME_COMMAND, live=True)
         if result.startswith("error:"):
             return f"Homing failed: {result}. Check the limit switches."
@@ -885,6 +886,7 @@ async def _run_homing(comm, state) -> Optional[str]:
     setup.origin_mpos = (px * f, py * f)
     setup.origin_set = True
     setup.homed = True
+    setup.planned_place = None
     setup.note = None
     if placed:
         state.add_event("home", f"Homed and squared; the print origin stays where the job was placed "
@@ -2149,14 +2151,16 @@ async def place_job(body: dict):
         rot = float(body.get("rotation_deg", 0.0)) % 360
     except (KeyError, TypeError, ValueError):
         return {"success": False, "error": "Give x_in, y_in (and rotation_deg) as numbers."}
-    refusal = _setup_refusal()
-    if refusal:
-        return {"success": False, "error": refusal}
     job = _current_job
     if job is None:
         return {"success": False, "error": "Load a job first."}
-    if not _state.setup.homed or _state.origin_in() is None:
-        return {"success": False, "error": "Home & square first, so the position is measured from the home corner."}
+    homed = _state is not None and _state.setup.homed and _state.origin_in() is not None
+    if homed:
+        refusal = _setup_refusal()
+        if refusal:
+            return {"success": False, "error": refusal}
+    elif _current_job.is_active or (_state and _state.setup.moving):
+        return {"success": False, "error": "Wait until the machine is idle."}
     if job.current_line > 0 or job.completed_lift_indices or job.state not in ("ready", "stopped", "completed"):
         return {"success": False, "error": "This job has already started printing here, so its place on the bed is "
                                            "locked. Load it again to place it fresh."}
@@ -2179,6 +2183,12 @@ async def place_job(body: dict):
         turned.target_lift = job.target_lift
         _current_job = turned
         _state.job = turned
+    if not homed:                      # not homed yet: Home & square applies it
+        _state.setup.planned_place = (x_in, y_in)
+        _state.add_event("place", f"Job placement planned: origin {x_in:.2f}, {y_in:.2f} in from home, turned "
+                                  f"{rot:g}°. Home & square to apply it.")
+        await broadcast_state()
+        return {"success": True, "x_in": x_in, "y_in": y_in, "rotation_deg": rot, "pending": True}
     try:
         for cmd in _origin_commands(x_in, y_in):
             result = await _comm.send_command(cmd)

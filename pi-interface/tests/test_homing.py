@@ -73,11 +73,15 @@ async def test_place_job_sets_origin_from_home_and_homing_keeps_it(env, tmp_path
     f = tmp_path / "sq.nc"
     f.write_text("G20 G90\nG1 X1 Y0 F10\nG1 X1 Y2\n")
     http_module._current_job = load_job_from_file(f)
-    # refused until homed
+    # before homing it is planned, and Home & square applies it
     r = await http_module.place_job({"x_in": 12, "y_in": 2})
-    assert r["success"] is False and "Home" in r["error"]
+    assert r["success"] is True and r["pending"] is True
+    assert not any(l.startswith("G10") for l in transport.sent_lines)
+    assert state.to_dict()["setup"]["bed_origin_in"] == [12, 2]
     await msg({"type": "home"})
     await http_module._position_task
+    assert "G10 L2 P1 X304.800 Y50.800" in transport.sent_lines
+    assert state.setup.planned_place is None
     r = await http_module.place_job({"x_in": 12, "y_in": 2, "rotation_deg": 90})
     assert r["success"] is True, r
     assert "G10 L2 P1 X304.800 Y50.800" in transport.sent_lines
