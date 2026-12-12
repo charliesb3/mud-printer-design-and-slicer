@@ -26,6 +26,7 @@ FLUIDNC_PORT: int = int(os.getenv("FLUIDNC_PORT", "23"))
 HOME_EACH_LIFT: bool = os.getenv(
     "HOME_EACH_LIFT", "1" if CONTROLLER_LINK == "tcp" else "0").strip().lower() in ("1", "true", "yes", "on")
 HOME_COMMAND: str = "$H"
+HOMING_FEED_SCALER: float = 5.0   # live-set before $H: slow re-approach search = pulloff x this (see esp32-fluidnc/config.yaml)
 
 # Jog configuration
 #

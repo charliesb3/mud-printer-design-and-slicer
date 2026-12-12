@@ -838,6 +838,14 @@ async def _run_homing(comm, state) -> Optional[str]:
                 await comm.send_command("$Mud/Rearm", timeout=2.0)
             except Exception as exc:
                 log.warning("$Mud/Rearm failed (older firmware?): %s", exc)
+            # Slow re-approach search = pulloff x feed_scaler. Set it live every time so
+            # an ESP whose saved settings are out of date still searches far enough
+            # (1.1 gave ALARM:9 on Y). Not saved to flash; config.yaml carries the same value.
+            for ax in ("x", "y"):
+                try:
+                    await comm.send_command(f"$/axes/{ax}/homing/feed_scaler={config.HOMING_FEED_SCALER:g}", timeout=2.0)
+                except Exception as exc:
+                    log.warning("setting %s feed_scaler failed: %s", ax, exc)
         result = await comm.send_command(config.HOME_COMMAND, live=True)
         if result.startswith("error:"):
             return f"Homing failed: {result}. Check the limit switches."

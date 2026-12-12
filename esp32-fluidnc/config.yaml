@@ -50,7 +50,7 @@ axes:
       feed_mm_per_min: 100
       settle_ms: 250
       seek_scaler: 1.1
-      feed_scaler: 3.0                 # slow re-approach searches 3 x pulloff (18 mm); 1.1 gave ALARM:9 on Y (2026-12-11)
+      feed_scaler: 5.0                 # slow re-approach searches 5 x pulloff (30 mm); 1.1 gave ALARM:9 on Y, raised again after a repeat (2026-12-11); tablet also sets this before $H
     motor0:
       limit_neg_pin: gpio.13:pu        # NC switch to GND: idle LOW, pressed or broken wire HIGH
       hard_limits: false               # off until turned on from the tablet (Charlie, 2026-12-11)
@@ -75,7 +75,7 @@ axes:
       feed_mm_per_min: 100
       settle_ms: 250
       seek_scaler: 1.1
-      feed_scaler: 3.0                 # slow re-approach searches 3 x pulloff (18 mm); 1.1 gave ALARM:9 on Y (2026-12-11)
+      feed_scaler: 5.0                 # slow re-approach searches 5 x pulloff (30 mm); 1.1 gave ALARM:9 on Y, raised again after a repeat (2026-12-11); tablet also sets this before $H
     # Two motors with their own switches = FluidNC homes each side to its own
     # switch, which squares the gantry. The switches must be set at the same
     # Y position (adjust one with a feeler or tape, then re-home).
