@@ -85,6 +85,7 @@ from __future__ import annotations
 import asyncio
 import logging
 import time
+from pathlib import Path
 from typing import Optional
 
 from fastapi import APIRouter, File, UploadFile, WebSocket, WebSocketDisconnect
@@ -2034,23 +2035,20 @@ async def websocket_endpoint(ws: WebSocket) -> None:
 # HTTP: file upload                                                    #
 # ------------------------------------------------------------------ #
 
-@router.post("/upload")
-async def upload_gcode(file: UploadFile = File(...)):
+JOB_SUFFIXES = (".mudjob", ".json", ".nc", ".gcode", ".g", ".txt", ".ngc", ".muddesign")
+
+
+def _job_path(name: str) -> Optional[Path]:
+    """A saved job's path inside JOBS_DIR, or None for a name that leaves it."""
+    base = Path(str(name or "")).name
+    if not base or base in (".", "..") or base != str(name):
+        return None
+    return config.JOBS_DIR / base
+
+
+async def _load_saved_job(destination: Path) -> dict:
+    """Parse a job file in JOBS_DIR and make it the current job."""
     global _current_job
-
-    if _current_job and _current_job.is_active:
-        return {
-            "success": False,
-            "error": "Cannot replace job while one is active. Stop the current job first.",
-        }
-
-    # Ensure jobs directory exists
-    config.JOBS_DIR.mkdir(parents=True, exist_ok=True)
-
-    destination = config.JOBS_DIR / file.filename  # type: ignore[arg-type]
-    content = await file.read()
-    destination.write_bytes(content)
-
     rapid = None
     if _state and _state.grbl_settings:
         try:   # GRBL max rates are mm/min — for G0 time estimates of flat G-code
@@ -2070,7 +2068,7 @@ async def upload_gcode(file: UploadFile = File(...)):
     _current_job = job
     await broadcast_state()
 
-    log.info("Job uploaded: %s (%s, %d sendable lines, %d lifts)",
+    log.info("Job loaded: %s (%s, %d sendable lines, %d lifts)",
              job.filename, job.kind, job.total_lines, job.total_lifts)
     return {
         "success": True,
@@ -2081,6 +2079,80 @@ async def upload_gcode(file: UploadFile = File(...)):
         "total_lines": job.total_lines,
         "total_lifts": job.total_lifts,
     }
+
+
+_JOB_ACTIVE_ERROR = "Cannot replace job while one is active. Stop the current job first."
+
+
+@router.post("/upload")
+async def upload_gcode(file: UploadFile = File(...)):
+    """Upload from any browser (tablet, computer, phone): the file is saved in the
+    tablet's jobs folder (Saved jobs list) and loaded as the current job."""
+    saved = await _save_upload(file)
+    if isinstance(saved, dict):
+        return saved
+    if _current_job and _current_job.is_active:   # keep it for later; don't touch the running job
+        return {"success": True, "saved_only": True, "filename": saved.name,
+                "message": f"Saved {saved.name} to the tablet's jobs. A job is running, so it wasn't loaded."}
+    return await _load_saved_job(saved)
+
+
+async def _save_upload(file: UploadFile):
+    """Write an uploaded job into JOBS_DIR (same name overwrites). Path, or an error dict."""
+    destination = _job_path(Path(str(file.filename or "")).name)
+    if destination is None or destination.suffix.lower() not in JOB_SUFFIXES:
+        return {"success": False, "error": "Not a job file (.mudjob, .gcode, .nc …)."}
+    config.JOBS_DIR.mkdir(parents=True, exist_ok=True)
+    destination.write_bytes(await file.read())
+    return destination
+
+
+@router.post("/api/jobs")
+async def store_job(file: UploadFile = File(...)):
+    """Send a job to the tablet without loading it (e.g. a Send to Mud Printer
+    launcher on the computer). Allowed while printing."""
+    saved = await _save_upload(file)
+    if isinstance(saved, dict):
+        return saved
+    log.info("Job saved: %s", saved.name)
+    return {"success": True, "filename": saved.name}
+
+
+@router.get("/api/jobs")
+async def list_saved_jobs():
+    """Every job saved on this device, newest first."""
+    d = config.JOBS_DIR
+    jobs = []
+    if d.is_dir():
+        for f in d.iterdir():
+            if f.is_file() and f.suffix.lower() in JOB_SUFFIXES:
+                st = f.stat()
+                jobs.append({"name": f.name, "filename": f.name, "bytes": st.st_size,
+                             "size": st.st_size, "modified": st.st_mtime})
+    jobs.sort(key=lambda j: j["modified"], reverse=True)
+    current = _current_job.filename if _current_job else None
+    return {"jobs": jobs, "current": current}
+
+
+@router.post("/api/jobs/load")
+async def load_saved_job(body: dict):
+    if _current_job and _current_job.is_active:
+        return {"success": False, "error": _JOB_ACTIVE_ERROR}
+    path = _job_path(body.get("name", ""))
+    if path is None or not path.is_file():
+        return {"success": False, "error": "That job isn't in the saved jobs folder any more."}
+    return await _load_saved_job(path)
+
+
+@router.post("/api/jobs/delete")
+async def delete_saved_job(body: dict):
+    path = _job_path(body.get("name", ""))
+    if path is None or not path.is_file():
+        return {"success": False, "error": "That job isn't in the saved jobs folder any more."}
+    if _current_job and _current_job.is_active and _current_job.filename == path.name:
+        return {"success": False, "error": "That job is running. Stop it before deleting it."}
+    path.unlink()
+    return {"success": True, "name": path.name}
 
 
 # ------------------------------------------------------------------ #

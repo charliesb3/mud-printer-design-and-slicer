@@ -2167,7 +2167,10 @@ function attachFileUpload() {
     try {
       const resp = await fetch("/upload", { method: "POST", body: form });
       const data = await resp.json();
-      if (data.success) {
+      if (data.success && data.saved_only) {
+        statusEl.textContent = data.message;
+        statusEl.className = "upload-ok";
+      } else if (data.success) {
         statusEl.textContent = data.kind !== "building"
           ? `Uploaded: ${data.filename} (${data.total_lines} lines)`
           : data.executable === false
@@ -2182,7 +2185,106 @@ function attachFileUpload() {
       statusEl.textContent = `Upload error: ${e}`;
       statusEl.className = "upload-err";
     }
+    refreshSavedJobs();
   });
+}
+
+// ------------------------------------------------------------------ //
+// Jobs saved on the tablet                                             //
+// ------------------------------------------------------------------ //
+
+async function refreshSavedJobs() {
+  const listEl = document.getElementById("saved-jobs-list");
+  const countEl = document.getElementById("saved-jobs-count");
+  if (!listEl) return;
+  let data;
+  try {
+    data = await (await fetch("/api/jobs")).json();
+  } catch (e) {
+    return;
+  }
+  const jobs = data.jobs || [];
+  countEl.textContent = "(" + jobs.length + ")";
+  listEl.replaceChildren();
+  if (jobs.length === 0) {
+    const p = document.createElement("p");
+    p.className = "saved-jobs-note";
+    p.textContent = "No jobs yet.";
+    listEl.appendChild(p);
+    return;
+  }
+  for (const j of jobs) {
+    const row = document.createElement("div");
+    row.className = "saved-job" + (j.name === data.current ? " current" : "");
+    const name = document.createElement("div");
+    name.className = "saved-job-name";
+    name.textContent = j.name;
+    const meta = document.createElement("small");
+    const when = new Date(j.modified * 1000);
+    meta.textContent = when.toLocaleString([], { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" })
+      + " \u00b7 " + (j.bytes >= 1048576 ? (j.bytes / 1048576).toFixed(1) + " MB" : Math.max(1, Math.round(j.bytes / 1024)) + " KB")
+      + (j.name === data.current ? " \u00b7 loaded" : "");
+    name.appendChild(meta);
+    const load = document.createElement("button");
+    load.className = "ctrl-btn";
+    load.textContent = "Load";
+    load.addEventListener("click", () => loadSavedJob(j.name));
+    const del = document.createElement("button");
+    del.className = "ctrl-btn saved-job-delete";
+    del.textContent = "Delete";
+    del.addEventListener("click", () => deleteSavedJob(j.name));
+    row.append(name, load, del);
+    listEl.appendChild(row);
+  }
+}
+
+async function loadSavedJob(name) {
+  const statusEl = document.getElementById("upload-status");
+  statusEl.textContent = `Loading ${name}…`;
+  statusEl.className = "";
+  try {
+    const resp = await fetch("/api/jobs/load", {
+      method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ name }),
+    });
+    const data = await resp.json();
+    if (data.success) {
+      statusEl.textContent = `Loaded: ${data.filename}`;
+      statusEl.className = "upload-ok";
+    } else {
+      statusEl.textContent = `Could not load: ${data.error}`;
+      statusEl.className = "upload-err";
+    }
+  } catch (e) {
+    statusEl.textContent = `Could not load: ${e}`;
+    statusEl.className = "upload-err";
+  }
+  refreshSavedJobs();
+}
+
+async function deleteSavedJob(name) {
+  if (!window.confirm(`Delete ${name} from this tablet? This can't be undone.`)) return;
+  const statusEl = document.getElementById("upload-status");
+  try {
+    const resp = await fetch("/api/jobs/delete", {
+      method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ name }),
+    });
+    const data = await resp.json();
+    statusEl.textContent = data.success ? `Deleted ${name}.` : `Could not delete: ${data.error}`;
+    statusEl.className = data.success ? "upload-ok" : "upload-err";
+  } catch (e) {
+    statusEl.textContent = `Could not delete: ${e}`;
+    statusEl.className = "upload-err";
+  }
+  refreshSavedJobs();
+}
+
+function attachSavedJobs() {
+  const box = document.getElementById("saved-jobs");
+  if (!box) return;
+  box.addEventListener("toggle", () => { if (box.open) refreshSavedJobs(); });
+  refreshSavedJobs();
+  // jobs sent from the computer or a phone show up without reloading the page
+  setInterval(() => { if (!document.hidden) refreshSavedJobs(); }, 10000);
 }
 
 // ------------------------------------------------------------------ //
@@ -2276,6 +2378,7 @@ document.addEventListener("DOMContentLoaded", () => {
 
   // Attach file upload
   attachFileUpload();
+  attachSavedJobs();
 
   // Attach console
   attachConsole();

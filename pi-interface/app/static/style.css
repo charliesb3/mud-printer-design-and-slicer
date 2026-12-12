@@ -1193,3 +1193,15 @@ button { -webkit-touch-callout: none; -webkit-user-select: none; user-select: no
 /* Drag-only scroll bar: no ▲ ▼ buttons; it starts below the status bar and
    messages (top set in app.js) so it never covers them (2026-12-11). */
 .ts-arrow, html.touch .ts-arrow { display: none !important; }
+
+/* --- Jobs saved on the tablet --- */
+.saved-jobs { margin-top: 6px; font-size: 0.9em; }
+.saved-jobs summary { cursor: pointer; padding: 10px 4px; font-weight: 600; }
+.saved-jobs-note { color: var(--muted, #9aa); font-size: 0.85em; margin: 0 0 6px; }
+.saved-job { display: flex; align-items: center; gap: 8px; padding: 6px 0; border-top: 1px solid rgba(255,255,255,0.08); }
+.saved-job-name { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.saved-job-name small { display: block; color: var(--muted, #9aa); }
+.saved-job.current .saved-job-name { color: var(--green); }
+.saved-job button { flex: none; width: auto; min-width: 0; min-height: 44px; padding: 0 16px; border: none; border-radius: 8px;
+  background: var(--btn-bg); color: var(--text); font-weight: 600; }
+.saved-job .saved-job-delete { background: transparent; color: var(--red); }

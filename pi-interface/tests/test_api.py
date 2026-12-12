@@ -17,6 +17,7 @@ import pytest
 from starlette.testclient import TestClient
 
 from app import main as main_module
+from app import config
 from app.main import app
 from app.api import http as http_module
 
@@ -107,19 +108,44 @@ class TestFileUpload:
         assert state.job is not None
         assert state.job.filename == "test.nc"
 
-    def test_upload_rejected_while_job_running(self, client):
+    def test_upload_while_job_running_saves_but_does_not_replace(self, client):
         # First upload
         client.post("/upload", files={"file": self._gcode_file()})
-        # Simulate active job
-        http_module._current_job.state = "running"
+        running = http_module._current_job
+        running.state = "running"
 
-        resp = client.post(
-            "/upload",
-            files={"file": self._gcode_file("G0 X100\n")},
-        )
+        resp = client.post("/upload", files={"file": ("later.nc", io.BytesIO(b"G0 X100\n"), "text/plain")})
         data = resp.json()
-        assert data["success"] is False
-        assert "active" in data["error"].lower() or "stop" in data["error"].lower()
+        assert data["success"] is True and data["saved_only"] is True
+        assert http_module._current_job is running
+        names = [j["name"] for j in client.get("/api/jobs").json()["jobs"]]
+        assert "later.nc" in names
+        # loading a saved job is refused while printing
+        assert client.post("/api/jobs/load", json={"name": "later.nc"}).json()["success"] is False
+
+
+class TestSavedJobs:
+    @pytest.fixture(autouse=True)
+    def _own_jobs_dir(self, tmp_path, monkeypatch):
+        monkeypatch.setattr(config, "JOBS_DIR", tmp_path / "jobs")
+
+    def test_store_list_load_delete(self, client):
+        r = client.post("/api/jobs", files={"file": ("a.nc", io.BytesIO(b"G0 X1\n"), "text/plain")}).json()
+        assert r == {"success": True, "filename": "a.nc"}
+        assert http_module._current_job is None or http_module._current_job.filename != "a.nc"
+        listed = client.get("/api/jobs").json()["jobs"]
+        assert [j["name"] for j in listed] == ["a.nc"] and listed[0]["size"] == 6
+        r = client.post("/api/jobs/load", json={"name": "a.nc"}).json()
+        assert r["success"] is True and http_module._current_job.filename == "a.nc"
+        assert client.post("/api/jobs/delete", json={"name": "a.nc"}).json()["success"] is True
+        assert client.get("/api/jobs").json()["jobs"] == []
+
+    def test_names_cannot_leave_the_folder(self, client):
+        for bad in ("../x.nc", "/etc/passwd", "..", ""):
+            assert client.post("/api/jobs/load", json={"name": bad}).json()["success"] is False
+            assert client.post("/api/jobs/delete", json={"name": bad}).json()["success"] is False
+        r = client.post("/api/jobs", files={"file": ("notes.exe", io.BytesIO(b"x"), "text/plain")}).json()
+        assert r["success"] is False
 
 
 class TestWebSocket:
@@ -324,11 +350,12 @@ class TestBuildingJobUpload:
         assert "M0" in data["error"]
         assert http_module._current_job is None
 
-    def test_upload_rejected_while_awaiting_reposition(self, client):
+    def test_upload_does_not_replace_job_awaiting_reposition(self, client):
         upload_fixture(client)
-        http_module._current_job.state = "awaiting_reposition"
+        job = http_module._current_job
+        job.state = "awaiting_reposition"
         data = client.post("/upload", files={"file": ("a.nc", io.BytesIO(b"G0 X0\n"), "text/plain")}).json()
-        assert data["success"] is False
+        assert data.get("saved_only") is True and http_module._current_job is job
 
 
 class TestSynchronizedClients:

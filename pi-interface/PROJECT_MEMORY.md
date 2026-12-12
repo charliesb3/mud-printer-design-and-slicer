@@ -2436,3 +2436,13 @@ Physical machine testing pending.
 - The tablet live-sets both before every tablet $H (config.HOMING_PULLOFF_MM / HOMING_FEED_SCALER).
 - The homed origin now sits about 15 mm off each switch instead of 6.
 - Shrink these again if the switches are replaced with ones that have less lever travel.
+
+- 2026-12-11 (19:10 MT): A job library on the tablet, at Charlie's request.
+  - Every upload is kept in JOBS_DIR on the tablet, from the tablet, a phone or the computer.
+  - The Current Job panel has "Jobs on this tablet": newest first, Load, and Delete (with a confirm). The list refreshes every 10 s.
+  - API:
+    - `POST /api/jobs` (multipart "file"): store only, never load, allowed while printing. Used by the Mac's "Send to Mud Printer" launcher.
+    - `GET /api/jobs`: `{jobs:[{name, filename, size, bytes, modified}], current}`.
+    - `POST /api/jobs/load {name}` and `POST /api/jobs/delete {name}`.
+  - Names are basename-only; only job extensions are accepted.
+  - `/upload` still loads the job, but during a job it now saves without loading (`saved_only`) instead of refusing.

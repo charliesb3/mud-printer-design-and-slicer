@@ -6,7 +6,7 @@
   <title>Mud Printer</title>
   <!-- Query string bumps on each release so Chromium kiosk reloads instead of
        serving the cached old file. Change the value whenever CSS / JS change. -->
-  <link rel="stylesheet" href="/style.css?v=2026-12-11-12" />
+  <link rel="stylesheet" href="/style.css?v=2026-12-11-13" />
   <!-- No-cache fallback for the kiosk, which otherwise serves CSS/JS from
        disk cache for days. -->
   <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate" />
@@ -140,6 +140,11 @@
           </label>
         </div>
         <div id="upload-status"></div>
+        <details class="saved-jobs" id="saved-jobs">
+          <summary>Jobs on this tablet <span id="saved-jobs-count"></span></summary>
+          <p class="saved-jobs-note">Every job uploaded from the tablet, a phone or the computer is kept here. Tap Load to make it the current job.</p>
+          <div id="saved-jobs-list"></div>
+        </details>
         <div class="job-file-row">
           <div class="job-filename empty" id="job-filename">No job loaded</div>
           <span class="state-badge" id="job-state-badge" style="display:none"></span>
@@ -632,7 +637,7 @@
 
 </div><!-- #app -->
 
-<script src="/app.js?v=2026-12-11-12"></script>
-<script src="/esp32.js?v=2026-12-11-12"></script>
+<script src="/app.js?v=2026-12-11-13"></script>
+<script src="/esp32.js?v=2026-12-11-13"></script>
 </body>
 </html>
