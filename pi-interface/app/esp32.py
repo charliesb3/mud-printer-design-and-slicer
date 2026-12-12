@@ -460,7 +460,11 @@ async def esp32_switch_states():
     try:
         reply = await asyncio.to_thread(_command, "$Mud/Limits", None, 2.0)
     except Exception as exc:
-        return {"switches": None, "error": f"Could not read the ESP32: {exc}"}
+        if "503" not in str(exc):
+            return {"switches": None, "error": f"Could not read the ESP32: {exc}"}
+        # 503 "Try again when not moving": firmware older than 2026-12-11 refuses
+        # reads during motion. Show the status report's switches (Y1/Y2 merged) instead of blanks.
+        reply = ""
     st = _parse_switch_states(reply)
     if st is not None:
         ctl = _parse_controller_view(reply)
@@ -491,8 +495,11 @@ async def esp32_switch_states():
     # older firmware: only FluidNC's Pn field, which merges Y1 and Y2
     from .api import http as http_module
     pins = getattr(http_module._state, "pins", "") or ""
-    return {"switches": {"x": "X" in pins, "y1": "Y" in pins, "y2": "Y" in pins}, "merged_y": True,
-            "source": "status", "error": None}
+    out = {"switches": {"x": "X" in pins, "y1": "Y" in pins, "y2": "Y" in pins}, "merged_y": True,
+           "source": "status", "error": None}
+    if reply == "":
+        out["moving_fallback"] = True
+    return out
 
 
 @router.post("/api/esp32/limit-switches")

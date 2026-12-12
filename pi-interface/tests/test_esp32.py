@@ -209,3 +209,16 @@ def test_switch_states_guard_counts(client, monkeypatch):
                         "[MSG:INFO: MUDLIM:X=0|Y1=0|Y2=0|CX=0|CY1=0|CY2=0|G=1/0/2/7]\nok")
     r = client.get("/api/esp32/switch-states").json()
     assert "stale" in r["guard"] and "7 switch glitch" in r["guard"] and "mismatch" not in r
+
+
+def test_switch_read_refused_while_moving_falls_back_to_status(client, monkeypatch):
+    import urllib.error
+    from app.api import http as http_module
+
+    def busy(cmd, host=None, timeout=5.0):
+        raise urllib.error.HTTPError("http://x/command", 503, "Service Unavailable", {}, None)
+    monkeypatch.setattr(esp32, "_command", busy)
+    monkeypatch.setattr(http_module._state, "pins", "X", raising=False)
+    r = client.get("/api/esp32/switch-states").json()
+    assert r["switches"] == {"x": True, "y1": False, "y2": False}
+    assert r["merged_y"] is True and r["moving_fallback"] is True

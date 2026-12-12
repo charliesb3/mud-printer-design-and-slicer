@@ -44,8 +44,33 @@ void poll_gpios() {
 }
 '''
 if "DEBOUNCE_POLLS" in s:
-    print("already patched")
-    sys.exit(0)
-s = s[:old_start] + new + s[old_end:]
-p.write_text(s)
-print("patched esp32/gpio.cpp: debounced poll_gpios")
+    print("gpio.cpp already patched")
+else:
+    s = s[:old_start] + new + s[old_end:]
+    p.write_text(s)
+    print("patched esp32/gpio.cpp: debounced poll_gpios")
+
+# Let the tablet read the limit switches while the machine moves (Charlie,
+# 2026-12-11: the switch tiles went blank during homing and jogs). FluidNC's
+# web server answers every /command?plain= with 503 "Try again when not moving"
+# during motion; $Mud/Limits is a quick pin read, so allow it like ESP800.
+w = Path("src/WebUI/WebUIServer.cpp")
+t = w.read_text()
+if "$MUD/LIMITS" in t:
+    print("WebUIServer.cpp already patched")
+else:
+    a_old = '''        if (cmd.startsWith("[ESP800]"))
+            return true;
+'''
+    a_new = a_old + '''        if (cmd.startsWith("$MUD/LIMITS") || cmd == "$ML")   // mud printer: live switch read
+            return true;
+'''
+    b_old = '''            synchronousCommand(request, request->getParam("plain")->value().c_str(), silent, auth_level);'''
+    b_new = '''            String plain      = request->getParam("plain")->value();
+            String plainUpper = plain;
+            plainUpper.toUpperCase();
+            synchronousCommand(request, plain.c_str(), silent, auth_level, isAllowedInMotion(plainUpper));'''
+    assert t.count(a_old) == 1 and t.count(b_old) == 1, "WebUIServer.cpp changed upstream"
+    t = t.replace(a_old, a_new).replace(b_old, b_new)
+    w.write_text(t)
+    print("patched src/WebUI/WebUIServer.cpp: $Mud/Limits allowed during motion")

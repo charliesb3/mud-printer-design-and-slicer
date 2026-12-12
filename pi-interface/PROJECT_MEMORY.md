@@ -2446,3 +2446,8 @@ Physical machine testing pending.
     - `POST /api/jobs/load {name}` and `POST /api/jobs/delete {name}`.
   - Names are basename-only; only job extensions are accepted.
   - `/upload` still loads the job, but during a job it now saves without loading (`saved_only`) instead of refusing.
+
+- 2026-12-11 (19:20 MT): The switch tiles went blank during any motion ("Service Unavailable").
+  - Cause: FluidNC's web server answers /command?plain= with 503 "Try again when not moving" while in motion (http_block_during_motion). It only lets ESP800 through.
+  - Fix: patch_fluidnc.py also patches src/WebUI/WebUIServer.cpp. `plain=` commands now go through isAllowedInMotion, which allows "$MUD/LIMITS" and "$ML" (a quick pin read). The tiles stay live during homing, jogs and jobs.
+  - On a 503 from older firmware, the tablet falls back to the status report's Pn (Y1/Y2 merged, `moving_fallback`) instead of blanks.
