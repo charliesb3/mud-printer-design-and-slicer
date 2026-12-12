@@ -453,8 +453,10 @@ async def esp32_switch_states():
                 if rsy:
                     parts.append(f"fixed a stale switch reading {rsy} time(s)")
                 if gl:
-                    parts.append(f"saw {gl} switch glitch(es) shorter than 5 ms (electrical noise on the switch "
-                                 "wires: a 0.1 µF capacitor from each switch pin to GND at the ESP32 cures it)")
+                    by = re.search(r"\|GL=(\d+),(\d+),(\d+)", reply)
+                    where = (f" (X {by.group(1)}, Y1 {by.group(2)}, Y2 {by.group(3)})" if by else "")
+                    parts.append(f"saw {gl} switch glitch(es) shorter than 5 ms{where}: electrical noise on the "
+                                 "switch wires (fix: 0.1 µF capacitor and 2.2 kΩ pull-up to 3V3 on each switch pin)")
                 if parts:
                     out["guard"] = "Safety guard, since the ESP32 started: " + "; ".join(parts) + "."
             bad = [_NAMES[k] for k in st if st[k] != ctl[k]]

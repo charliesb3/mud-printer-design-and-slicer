@@ -84,6 +84,7 @@ namespace MudGuard {
     volatile uint32_t resets   = 0;
     volatile uint32_t resyncs  = 0;
     volatile uint32_t glitches = 0;
+    volatile uint32_t glitchesBy[3] = { 0, 0, 0 };   // per switch: X, Y1, Y2
 
     static uint32_t bitOf(int i) { return 1u << Machine::Axes::motor_bit(axis_t(SW[i].axis), motor_t(SW[i].motor)); }
     static bool     viewOf(int i) { return (Machine::Axes::posLimitMask | Machine::Axes::negLimitMask) & bitOf(i); }
@@ -164,7 +165,10 @@ namespace MudGuard {
             for (int i = 0; i < 3; i++) {
                 bool open = gpio_read(SW[i].pin);
                 if (open != last[i]) {                       // glitch = a change undone within 5 ms
-                    if (t - lastChange[i] < 5) glitches = glitches + 1;
+                    if (t - lastChange[i] < 5) {
+                        glitches      = glitches + 1;
+                        glitchesBy[i] = glitchesBy[i] + 1;
+                    }
                     lastChange[i] = t;
                     last[i]       = open;
                 }
@@ -537,6 +541,12 @@ namespace {
         s += std::to_string(MudGuard::resyncs);
         s += "/";
         s += std::to_string(MudGuard::glitches);
+        s += "|GL=";
+        s += std::to_string(MudGuard::glitchesBy[0]);
+        s += ",";
+        s += std::to_string(MudGuard::glitchesBy[1]);
+        s += ",";
+        s += std::to_string(MudGuard::glitchesBy[2]);
         log_info_to(out, s);
         return Error::Ok;
     }
