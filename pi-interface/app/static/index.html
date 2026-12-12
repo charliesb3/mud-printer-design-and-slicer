@@ -6,7 +6,7 @@
   <title>Mud Printer</title>
   <!-- Query string bumps on each release so Chromium kiosk reloads instead of
        serving the cached old file. Change the value whenever CSS / JS change. -->
-  <link rel="stylesheet" href="/style.css?v=2026-12-11-11" />
+  <link rel="stylesheet" href="/style.css?v=2026-12-11-12" />
   <!-- No-cache fallback for the kiosk, which otherwise serves CSS/JS from
        disk cache for days. -->
   <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate" />
@@ -568,8 +568,7 @@
       </div>
       <div class="diag-title">Update over Wi-Fi (needs internet; machine must be idle, no job running)</div>
       <div class="controls-row compact">
-        <button class="ctrl-btn btn-setup" id="esp32-update-settings">Update ESP32 settings</button>
-        <button class="ctrl-btn btn-setup" id="esp32-update-firmware">Update ESP32 firmware</button>
+        <button class="ctrl-btn btn-setup" id="esp32-update">Update ESP32 (firmware and settings)</button>
         <a id="esp32-release" target="_blank" rel="noopener">what's in the latest build</a>
       </div>
       <div class="diag-title">Update this tablet app (needs internet)</div>
@@ -633,7 +632,7 @@
 
 </div><!-- #app -->
 
-<script src="/app.js?v=2026-12-11-11"></script>
-<script src="/esp32.js?v=2026-12-11-11"></script>
+<script src="/app.js?v=2026-12-11-12"></script>
+<script src="/esp32.js?v=2026-12-11-12"></script>
 </body>
 </html>

@@ -31,7 +31,7 @@ FLUIDNC_ERRORS = {   # FluidNC (ESP32) codes the tablet can meet (2026-12-11)
     9: "Locked: the controller is in alarm.",
     40: "A startup / control pin is active (check the remote STOP, feed hold and limit inputs).",
     152: "The ESP32's settings file (config.yaml) has a problem, so the controller stays locked. "
-         "Tap Update ESP32 settings to reinstall it, or read the ESP32 startup log.",
+         "Tap Update ESP32 to reinstall it, or read the ESP32 startup log.",
     150: "A pin in the ESP32 settings is invalid.",
     151: "A runtime ESP32 setting was refused.",
 }

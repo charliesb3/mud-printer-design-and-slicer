@@ -123,7 +123,7 @@ def _limit_commands(lim: dict) -> list[str]:
 
 def patch_config(text: str, lim: dict) -> str:
     """config.yaml with the tablet's travel and limit choices written in (so an
-    "Update ESP32 settings" from GitHub keeps them)."""
+    "Update ESP32" from GitHub keeps them)."""
     b = "true" if lim["soft"] else "false"
     h = "true" if lim["hard"] else "false"
     axis = None
@@ -344,41 +344,65 @@ async def esp32_join_wifi(request: Request):
         _busy = None
 
 
+def _settings_for_upload(data: bytes) -> bytes:
+    """The published config.yaml with the tablet's travel, limits and switch choice written in."""
+    lim = _read_saved().get("limits")
+    text = data.decode("utf-8")
+    if lim:                         # keep the travel and limits set on the tablet
+        text = patch_config(text, dict(lim, hard=limit_switches_on()))
+    text = patch_switches(text, limit_switches_on())
+    return text.encode("utf-8")
+
+
 @router.post("/api/esp32/update")
 async def esp32_update(request: Request):
-    """Install the newest settings (config.yaml) or firmware from GitHub over Wi-Fi."""
+    """Install the newest ESP32 build from GitHub over Wi-Fi.
+
+    what = "all" (the one Update ESP32 button): settings (config.yaml) and firmware
+    together, so they can't drift apart; the firmware install restarts it once.
+    "settings" / "firmware" alone are kept for the API."""
     global _busy, _last
-    what = str((await request.json()).get("what", "settings"))
-    if what not in ("settings", "firmware"):
-        raise HTTPException(400, "what must be settings or firmware")
+    what = str((await request.json()).get("what", "all"))
+    if what not in ("all", "settings", "firmware"):
+        raise HTTPException(400, "what must be all, settings or firmware")
     _refuse_if_busy("update the ESP32")
-    _busy = f"updating the ESP32 {what}"
+    _busy = "updating the ESP32" if what == "all" else f"updating the ESP32 {what}"
     try:
         try:
-            data = await asyncio.to_thread(_download, "config.yaml" if what == "settings" else "firmware.bin")
+            cfg = await asyncio.to_thread(_download, "config.yaml") if what in ("all", "settings") else None
+            fw = await asyncio.to_thread(_download, "firmware.bin") if what in ("all", "firmware") else None
         except Exception as exc:
             raise HTTPException(502, f"Could not download the update (is this device on the internet?): {exc}")
         try:
-            if what == "settings":
-                lim = _read_saved().get("limits")
-                text = data.decode("utf-8")
-                if lim:                         # keep the travel and limits set on the tablet
-                    text = patch_config(text, dict(lim, hard=limit_switches_on()))
-                text = patch_switches(text, limit_switches_on())
-                data = text.encode("utf-8")
-                await asyncio.to_thread(_upload, "/files", "/config.yaml", data)
+            if cfg is not None:
+                cfg = _settings_for_upload(cfg)
+                await asyncio.to_thread(_upload, "/files", "/config.yaml", cfg)
+            if fw is not None:
+                try:
+                    await asyncio.to_thread(_upload, "/updatefw", "firmware.bin", fw, 300.0)
+                except Exception as exc:
+                    if cfg is not None:   # settings are in; restart so they take effect anyway
+                        try:
+                            await asyncio.to_thread(_command, "$Bye", None, 2.0)
+                        except Exception:
+                            pass
+                        await _drop_link()
+                        raise HTTPException(502, f"The settings were installed, but the firmware didn't go: {exc}. "
+                                                 f"Tap Update ESP32 again.")
+                    raise
+            else:
                 try:
                     await asyncio.to_thread(_command, "$Bye", None, 2.0)
                 except Exception:
                     pass
-            else:
-                await asyncio.to_thread(_upload, "/updatefw", "firmware.bin", data, 300.0)
         except HTTPException:
             raise
         except Exception as exc:
             raise HTTPException(502, f"Could not send the update to the ESP32 at {config.FLUIDNC_HOST}: {exc}")
-        _last = {"action": what, "ok": True, "bytes": len(data),
-                 "message": f"ESP32 {what} updated ({len(data):,} bytes). It is restarting; "
+        size = len(cfg or b"") + len(fw or b"")
+        label = {"all": "firmware and settings", "settings": "settings", "firmware": "firmware"}[what]
+        _last = {"action": what, "ok": True, "bytes": size,
+                 "message": f"ESP32 {label} updated (your limit switch and size choices kept). It is restarting; "
                             f"the link comes back in about 10 seconds."}
         await _drop_link()
         return _last

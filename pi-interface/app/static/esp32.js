@@ -46,12 +46,10 @@
     const r = await call("/api/esp32/host", { host: $("esp32-host-input").value });
     return "Using " + r.host + ".";
   });
-  wire("esp32-update-settings", async () => (await call("/api/esp32/update", { what: "settings" })).message,
-       "Install the newest ESP32 settings from GitHub? The ESP32 restarts (about 10 seconds).");
-  wire("esp32-update-firmware", async () => {
-    msg("Downloading and sending the firmware (about a minute)…");
-    return (await call("/api/esp32/update", { what: "firmware" })).message;
-  }, "Install the newest ESP32 firmware from GitHub? The ESP32 restarts. Don't power it off during the update.");
+  wire("esp32-update", async () => {
+    msg("Downloading and sending the firmware and settings (about a minute)…");
+    return (await call("/api/esp32/update", { what: "all" })).message;
+  }, "Install the newest ESP32 firmware and settings from GitHub? Your limit switch and size choices are kept. The ESP32 restarts. Don't power it off during the update.");
   wire("esp32-wifi", async () => {
     const r = await call("/api/esp32/wifi", { ssid: $("esp32-ssid").value, password: $("esp32-pass").value });
     $("esp32-pass").value = "";
@@ -129,7 +127,7 @@
       $("sw-diag-note").textContent = r.error ? r.error :
         (r.mismatch ? "WARNING: " + r.mismatch + " " : "") +
         (r.guard ? r.guard + " " : "") +
-        (r.merged_y ? "The ESP32 still has old firmware, so Y1 and Y2 can't be told apart. Tap Update ESP32 firmware (not settings) above to see each Y switch on its own. " : "") +
+        (r.merged_y ? "The ESP32 still has old firmware, so Y1 and Y2 can't be told apart. Tap Update ESP32 above to see each Y switch on its own. " : "") +
         (r.source === "controller" ? "Older ESP32 firmware: this is the controller's view, not a direct pin reading. Install the newest firmware. " : "") +
         "Green = closed (ready). Red = open: pressed, or a broken wire or loose connection. Display only; the ESP32 does the stopping.";
     } catch (e) { /* ignore */ }

@@ -2421,3 +2421,9 @@ Physical machine testing pending.
 - 2026-12-11 ~17:48: Y squared on the fast seek, then ALARM:9 on the slow re-approach: slow search = pulloff 6 mm × feed_scaler 1.1 = 6.6 mm, only 0.6 mm margin. feed_scaler → 3.0 (X and Y, 18 mm search). Clear alarm retries $X up to 3× (a command sent right after the reset was cancelled by the startup banner: 'Unlock failed: GRBL reset').
 
 - 2026-12-11 (18:17 MT): ALARM:9 on Y's slow re-approach happened again. It is Unknown whether the ESP had the 3.0 settings, because feed_scaler only arrives with "Update ESP32 settings". Two changes: config.yaml feed_scaler is now 5.0 on X/Y (30 mm search), and the tablet sets `$/axes/{x,y}/homing/feed_scaler=5` live before every tablet $H (config.HOMING_FEED_SCALER), so the ESP's saved settings no longer matter. A console `$H`/`$HY` does not get the live value. If ALARM:9 still happens at 30 mm, the cause is the slow touch not registering, not the distance.
+
+- 2026-12-11 (18:50 MT): The ESP32 panel now has one **Update ESP32 (firmware and settings)** button instead of two, at Charlie's request: firmware had been updated without the settings, so the old feed_scaler stayed. `/api/esp32/update` defaults to what="all":
+  - Downloads both files.
+  - Uploads config.yaml (with the tablet's limits/size/switch choice patched in, via `_settings_for_upload`), then firmware.bin; the firmware install restarts the ESP once.
+  - If the firmware upload fails after the settings went in, it sends $Bye so the settings still apply, and says so.
+  - "settings"/"firmware" alone still work through the API.

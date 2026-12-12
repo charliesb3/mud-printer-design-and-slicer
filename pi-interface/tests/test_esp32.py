@@ -42,6 +42,31 @@ def test_settings_update_uploads_then_restarts(client, monkeypatch):
     assert calls == [("get", "config.yaml"), ("up", "/files", "/config.yaml", b"name: x\n"), ("cmd", "$Bye")]
 
 
+def test_update_all_installs_settings_then_firmware(client, monkeypatch):
+    calls = []
+    monkeypatch.setattr(esp32, "_download", lambda name: calls.append(("get", name)) or (b"name: x\n" if name == "config.yaml" else b"FW"))
+    monkeypatch.setattr(esp32, "_upload", lambda path, fn, data, timeout=120.0: calls.append(("up", path, fn)) or "{}")
+    monkeypatch.setattr(esp32, "_command", lambda cmd, host=None, timeout=5.0: calls.append(("cmd", cmd)) or "ok")
+    r = client.post("/api/esp32/update", json={})
+    assert r.status_code == 200, r.text
+    assert calls == [("get", "config.yaml"), ("get", "firmware.bin"),
+                     ("up", "/files", "/config.yaml"), ("up", "/updatefw", "firmware.bin")]
+
+
+def test_update_all_firmware_fail_still_restarts_for_settings(client, monkeypatch):
+    calls = []
+    def up(path, fn, data, timeout=120.0):
+        if path == "/updatefw":
+            raise OSError("timed out")
+        return "{}"
+    monkeypatch.setattr(esp32, "_download", lambda name: b"name: x\n")
+    monkeypatch.setattr(esp32, "_upload", up)
+    monkeypatch.setattr(esp32, "_command", lambda cmd, host=None, timeout=5.0: calls.append(cmd) or "ok")
+    r = client.post("/api/esp32/update", json={"what": "all"})
+    assert r.status_code == 502 and "settings were installed" in r.json()["detail"]
+    assert calls == ["$Bye"]
+
+
 def test_wifi_join_sends_settings_not_stored(client, monkeypatch):
     sent = []
     monkeypatch.setattr(esp32, "_command", lambda cmd, host=None, timeout=5.0: sent.append(cmd) or "ok")
