@@ -207,7 +207,15 @@ namespace MudGuard {
                 auto  ax    = config->_axes->_axis[SW[i].axis];
                 float spmm  = ax ? ax->_stepsPerMm : 25.0f;
                 float moved = fabsf(float(Machine::Stepping::getSteps(axis_t(SW[i].axis)) - stepsAt[i])) / spmm;
-                if (!tripped && moved > 5.0f) {
+                // Steps are counted per AXIS, not per motor: while squaring Y, Y2 keeps
+                // moving after Y1's switch opens, so the Y count keeps rising even though
+                // Y1's motor is held. Only call it an overrun if the controller has NOT
+                // registered this switch / is not holding this motor (2026-12-11: the
+                // guard reset a good Y squaring run with ALARM:6).
+                auto  lv   = Machine::Stepping::limit_var(axis_t(SW[i].axis), motor_t(SW[i].motor));
+                bool  dual = ax && ax->_motors[1] != nullptr;   // squared axis (Y)
+                bool  held = dual && (viewOf(i) || (lv && *lv));
+                if (!tripped && !held && moved > 5.0f) {
                     tripped = true;
                     resets  = resets + 1;
                     log_error("MudGuard: " << SW[i].name << " still moving " << moved << " mm after its switch opened; resetting");
