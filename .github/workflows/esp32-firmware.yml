@@ -31,6 +31,8 @@ jobs:
       - name: Add MudZ and our config
         run: |
           cp esp32-fluidnc/firmware/MudZ.cpp fluidnc/FluidNC/src/MudZ.cpp
+          # debounce limit/control inputs (noise on the switch wires, 2026-12-11)
+          (cd fluidnc/FluidNC && python3 ../../esp32-fluidnc/firmware/patch_fluidnc.py)
           cp esp32-fluidnc/config.yaml fluidnc/FluidNC/data/config.yaml
           # FluidNC tracks the platform's git master; pin a release so the
           # build does not change under us (master's newer toolchain broke stdfs).

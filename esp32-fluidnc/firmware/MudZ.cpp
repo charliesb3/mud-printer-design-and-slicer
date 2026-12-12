@@ -193,14 +193,14 @@ namespace MudGuard {
                 }
                 if (!homing) {
                     // jog / print / idle with switches on: same 5 ms backstop as homing
-                    if (!viewOf(i) && !asked[i] && t - openSince[i] >= 5 && hardLimitsOn(i)) {
+                    if (!viewOf(i) && !asked[i] && t - openSince[i] >= 15 && hardLimitsOn(i)) {
                         asked[i] = true;
                         protocol_send_event(&missedHardLimitEvent, reinterpret_cast<void*>(intptr_t(i)));
                     }
                     continue;
                 }
                 if (!approach) continue;
-                if (!viewOf(i) && !asked[i] && t - openSince[i] >= 5) {
+                if (!viewOf(i) && !asked[i] && t - openSince[i] >= 15) {
                     asked[i] = true;
                     protocol_send_event(&missedSwitchEvent, reinterpret_cast<void*>(intptr_t(i)));
                 }
