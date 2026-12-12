@@ -341,6 +341,58 @@ class TestContractFixture:
         check_contract(json.loads((CONTRACT / 'fixtures' / 'executable-3-lifts.mudjob').read_text(encoding='utf-8')))
 
 
+
+# ---------------------------------------------------------------------------
+# START POINT = X0 Y0 (2026-12-11): the job is shifted so its first point is
+# the work origin, wherever the design was drawn
+# ---------------------------------------------------------------------------
+
+SHIFTED_DESIGNS = [{'id': 'two', 'name': 'two', 'parent': None,
+                    'document': {'id': 'two', 'source_paths': [rect('R1', -50, 20), rect('R2', 50, 20)],
+                                 'material': dict(MAT), 'wall_systems': []}}]
+
+
+@pytest.fixture(scope='module')
+def shifted_plan():
+    from layer_assembly.web import _resolve_stack
+    st = _resolve_stack({'assembly': ASSEMBLY, 'designs': SHIFTED_DESIGNS})
+    return build_plan(st['res'], st['src'], lift_settings=LiftSettings.from_dict(ASSEMBLY['machine']))
+
+
+class TestStartPointIsOrigin:
+    def test_first_move_is_x0_y0(self, shifted_plan):
+        doc = export_job(shifted_plan, SPEEDS, generated_at=FIXED_TIME)
+        assert moves(doc['lifts'][0]['gcode'])[0][:2] == (0.0, 0.0)
+        first_pass = shifted_plan.passes[shifted_plan.lifts[0].passes[0]]
+        target = first_pass.transition_in.end if first_pass.transition_in else first_pass.start
+        assert doc['source']['design_origin_offset'] == [round(target[0], 4), round(target[1], 4)]
+        assert doc['source']['design_origin_offset'] != [0.0, 0.0]      # the design really was elsewhere
+        check_contract(doc)
+
+    def test_every_move_is_the_design_move_shifted(self, shifted_plan):
+        doc = export_job(shifted_plan, SPEEDS, generated_at=FIXED_TIME)
+        ox, oy = doc['source']['design_origin_offset']
+        for L in doc['lifts']:
+            got = moves(L['gcode'])
+            want = [(x - ox, y - oy, f) for x, y, f in expected_moves(shifted_plan, L['index'])]
+            assert len(got) == len(want) > 4
+            for (gx, gy, gf), (wx, wy, wf) in zip(got, want):
+                assert gx == pytest.approx(wx, abs=1e-3) and gy == pytest.approx(wy, abs=1e-3) and gf == pytest.approx(wf)
+
+    def test_bounds_and_repositions_are_shifted_too(self, shifted_plan):
+        doc = export_job(shifted_plan, SPEEDS, generated_at=FIXED_TIME)
+        ox, oy = doc['source']['design_origin_offset']
+        pts = [p for it in items(shifted_plan) if it[0] != 'frame' for p in it[3]]
+        b = doc['xy_bounds']
+        assert b['min_x'] == pytest.approx(min(p[0] for p in pts) - ox, abs=1e-4)
+        assert b['max_y'] == pytest.approx(max(p[1] for p in pts) - oy, abs=1e-4)
+        assert doc['requirements']['xy_bounds'] == b
+        assert doc['requirements']['print_bounds']['max_x'] <= b['max_x']
+        for L, PL in zip(doc['lifts'][1:], shifted_plan.lifts[1:]):
+            fm = PL.reposition_in
+            assert L['reposition_before']['nozzle_at'] == pytest.approx([fm.at[0] - ox, fm.at[1] - oy], abs=1e-4)
+
+
 # ---------------------------------------------------------------------------
 # endpoint: exports only the CURRENT, existing plan
 # ---------------------------------------------------------------------------

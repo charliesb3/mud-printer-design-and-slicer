@@ -19,13 +19,17 @@
    "print": 2.0,
    "travel": 6.0
   },
-  "placeholder_speeds": false
+  "placeholder_speeds": false,
+  "design_origin_offset": [
+   0.0,
+   0.0
+  ]
  },
  "machine": {
   "axes": "XY",
   "z": "manual",
   "extrusion": "manual",
-  "coordinates": "work coordinates; origin = the print origin set by the operator",
+  "coordinates": "work coordinates; X0 Y0 = the job's start point, placed on the bed by the operator",
   "feeds_in_min": {
    "print": 120.0,
    "travel": 360.0

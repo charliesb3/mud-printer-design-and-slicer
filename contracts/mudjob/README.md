@@ -72,7 +72,7 @@ UTF-8 JSON, extension `.mudjob`.
 | `lifts` | yes | non-empty list, in print order |
 | `name` | no | display name |
 | `units` | no | unit of every length in the job's METADATA (`z_*`, `rise`, lengths). Display only — consumers convert nothing |
-| `source` | no | provenance (generator, time, planning settings, speeds, `placeholder_speeds`); ignored by the Pi |
+| `source` | no | provenance (generator, time, planning settings, speeds, `placeholder_speeds`, `design_origin_offset`); ignored by the Pi |
 | `machine` | no | what the job assumes, display only (current exports: `axes` "XY", `z` "manual", `extrusion` "manual", `feeds_in_min`) |
 | `xy_bounds` | no | `{min_x, min_y, max_x, max_y}` of every move, in work coordinates (`units`) — shown to the operator; the controller's Outline traces it |
 | `lift_plan` | no | `{target_lift_height, max_z_travel, layer_height}` — the planning targets (`units`; `layer_height` = the nominal thickness when uniform, else null). Display, progress and the controller's lift-height checks |
@@ -101,11 +101,19 @@ version; readers reject versions they do not know.
 
 ### Coordinates and execution semantics (current machine, 2026-10-14)
 
-- G-code coordinates are WORK coordinates. Their origin (X0 Y0) is the print
-  origin the operator establishes on the machine before printing; the
-  building's own XY (the Designer's world coordinates) is written unchanged —
-  the producer never invents a machine offset. All lifts share the same work
+- G-code coordinates are WORK coordinates, and **X0 Y0 is the job's start
+  point**: the first point the nozzle goes to (the end of the first lift's
+  opening travel). The producer translates every XY (G-code, `xy_bounds`,
+  `requirements` bounds, `reposition_before.nozzle_at`) so that point is 0, 0,
+  and may record the shift it applied in `source.design_origin_offset`
+  (design coordinates of the start point; provenance only). The operator
+  places the start point on the bed. All lifts share the same work
   coordinate system; the operator may re-establish it between lifts.
+  *Changed 2026-12-11 (Charlie):* the producer used to write the Designer's
+  world XY unchanged, so work 0, 0 was wherever the design's 0, 0 happened
+  to be drawn: meaningless on the machine and often off the bed. Readers
+  must still accept older jobs whose first point is not 0, 0: they place the
+  job by its first point and never drive to work 0, 0 first.
 - XY-only: Z is manual (no Z words); Z / layer information travels only as
   metadata (`layer_marks`, `z_*`).
 - Extrusion is manual and independent: no pump / extrusion commands, and
@@ -123,8 +131,9 @@ profile, which is authoritative — it must never treat a producer's
 `preflight.fits` as permission, and it computes the job's needs from the
 job itself (G-code motion, lift / layer Z), using `requirements` only to
 report discrepancies. Envelope convention (provisional): [0, X] × [0, Y]
-from the print origin; a job larger than an extent fails, a job that fits
-but lies outside the envelope placed at the origin warns.
+from the home corner; a job larger than an extent fails; where the
+controller knows where the start point is placed, a job that fits but lies
+off the bed there is refused at Start, otherwise it warns.
 
 ### Re-entry segments and adjustable lift boundaries
 
@@ -180,9 +189,11 @@ producer that cannot (yet) produce machine instructions.
    including the lift G-code rules above.
 2. Non-executable job: shows the building / lift structure and the
    unresolved list; refuses to start.
-3. Executable job: needs the print origin established on the controller
-   (Set Origin); Start first moves to the origin (`G54 G20 G90 G1 X0 Y0`),
-   then streams lifts in order. After every lift except the last it sends
+3. Executable job: needs the job placed on the controller (Home & square
+   with a placement, or "Start point here"); Start first moves straight to
+   the job's start point (`G54 G20 G90 G1 X… Y…` = the first XY of the
+   resumed lift; X0 Y0 for a job written to this contract), never to work
+   0, 0 first, then streams lifts in order. After every lift except the last it sends
    `G4 P0` (acked only when all buffered motion has finished), waits for a
    fresh `Idle`, enters `awaiting_reposition` — the operator may jog,
    re-establish the origin and prime — and sends nothing of the next lift

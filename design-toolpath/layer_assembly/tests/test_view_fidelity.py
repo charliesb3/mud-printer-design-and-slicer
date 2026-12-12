@@ -74,7 +74,7 @@ def _gcode_points(lift):
     return out, printed
 
 
-def _plan_points(plan, lift_index):
+def _plan_points(plan, lift_index, off=(0.0, 0.0)):
     """The plan's own XY sequence for a lift, as the exporter must reproduce it
     (consecutive points equal after 0.0001 in rounding counted once; each pass
     is a re-entry segment starting with a travel to its first point)."""
@@ -87,6 +87,7 @@ def _plan_points(plan, lift_index):
         pts = [it[3][-1]] if it[0] in ('travel', 'transition') else \
             ((list(it[3][:1]) if entering else []) + list(it[3][1:]))
         for p in pts:
+            p = (p[0] - off[0], p[1] - off[1])
             q = (round(p[0], 4), round(p[1], 4))
             if q != last:
                 out.append(p)
@@ -95,12 +96,18 @@ def _plan_points(plan, lift_index):
     return out
 
 
+def _start_point(plan):
+    """The job's X0 Y0 in design coordinates (2026-12-11: the export puts the
+    job's first point at the work origin)."""
+    return _plan_points(plan, 0)[0]
+
+
 class TestPlanToMudjob:
     def test_every_plan_vertex_is_in_the_gcode_in_order(self, plan, doc):
         total = 0
         for lift in doc['lifts']:
             got, _ = _gcode_points(lift)
-            exp = _plan_points(plan, lift['index'])
+            exp = _plan_points(plan, lift['index'], _start_point(plan))
             assert len(got) == len(exp), lift['index']
             worst = max(max(abs(a[0] - b[0]), abs(a[1] - b[1])) for a, b in zip(exp, got))
             assert worst <= 0.00005 + 1e-12, (lift['index'], worst)
@@ -208,7 +215,7 @@ class TestOperatorProject:
         doc = export_job(plan4, PrintSpeeds.from_dict({}))
         for lift in doc['lifts']:
             got, printed = _gcode_points(lift)
-            exp = _plan_points(plan4, lift['index'])
+            exp = _plan_points(plan4, lift['index'], _start_point(plan4))
             assert len(got) == len(exp)
             assert max(max(abs(a[0] - b[0]), abs(a[1] - b[1])) for a, b in zip(exp, got)) <= 0.00005 + 1e-12
             assert printed == pytest.approx(lift['print_length'], abs=0.01)

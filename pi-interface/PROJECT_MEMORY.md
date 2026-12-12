@@ -2501,3 +2501,9 @@ Physical machine testing pending.
   jog to where it should start and hold Start point here." The first-move row
   now measures nozzle → start point (Start no longer detours via X0 Y0).
   Z origin wording is unchanged (separate concept).
+
+- 2026-12-11: design side now writes every job with its START POINT AT X0 Y0
+  (design-toolpath machine_job.export_job, contract README updated, fixtures
+  regenerated; `source.design_origin_offset` records the shift). Answers the
+  open question above. Older jobs still work: the tablet places a job by its
+  first point either way.
