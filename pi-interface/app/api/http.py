@@ -1871,7 +1871,18 @@ async def _handle_message(data: dict, ws: WebSocket) -> None:
                     await asyncio.sleep(0.1)
                     if _state.status_seq >= seq0 + 2:
                         break
-            result = await _comm.send_command("$X", timeout=3.0)
+            result = None
+            for attempt in range(3):
+                # right after a reset, FluidNC's startup banner can cancel a command
+                # sent too early ("GRBL reset"): wait and try again (2026-12-11)
+                try:
+                    result = await _comm.send_command("$X", timeout=3.0)
+                    break
+                except Exception as exc:
+                    if attempt == 2:
+                        raise
+                    log.info("$X attempt %d failed (%s); retrying", attempt + 1, exc)
+                    await asyncio.sleep(1.0)
         except Exception as exc:
             await _notify(ws, f"Unlock failed: {exc}")
             return
