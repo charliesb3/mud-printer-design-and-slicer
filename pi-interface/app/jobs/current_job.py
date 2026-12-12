@@ -160,6 +160,15 @@ class CurrentJob:
     def is_active(self) -> bool:
         return self.state in ACTIVE_STATES
 
+    def first_xy_from(self, line: int):
+        """First XY point (inches, work coordinates) the job moves to at or after
+        `line`: the start point of the lift that begins there. None if no XY move."""
+        P = self.profile
+        k = bisect.bisect_left(P.pt_line, line)
+        if k >= len(P.pt_line):
+            return None
+        return (float(P.pt_x[k]), float(P.pt_y[k]))
+
     def lift_start_line(self, lift_index: int) -> int:
         """Global line offset of the first line of an effective lift."""
         return self.layout.range_of(lift_index)[0]

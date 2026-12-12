@@ -182,3 +182,17 @@ def test_alarm_info():
     s2 = MachineState()
     s2.grbl_state = "Alarm"
     assert s2.alarm_info()["code"] is None
+
+
+async def test_start_refused_when_placed_job_is_off_the_bed(env, tmp_path):
+    from app.jobs.current_job import load_job_from_file
+    comm, transport, state = env
+    f = tmp_path / "sq.nc"
+    f.write_text("G20 G90\nG1 X1 Y0 F10\nG1 X1 Y2\n")
+    http_module._current_job = load_job_from_file(f)
+    await msg({"type": "home"})
+    await http_module._position_task
+    r = await http_module.place_job({"x_in": -5, "y_in": 2})
+    assert r["success"] is True
+    why = await http_module._start_job()
+    assert why and "off the bed" in why

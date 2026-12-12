@@ -2486,3 +2486,9 @@ Physical machine testing pending.
   - `setup.bed_origin_in` is the real origin from home once homed. Before that it is the planned placement (default 0,0), with `placement_pending` set.
   - "Place job here" before homing applies the rotation now and stores `setup.planned_place`. No G-code is sent; the next Home & square applies it and then clears it.
   - Note: until homed, a job still prints from a hand-set origin, and the view says so.
+
+- 2026-12-11 (20:30 MT): **Start no longer drives to the design's 0, 0.** Charlie: once placed, the job's work 0, 0 can sit off the bed, and only the start point matters.
+  - Changed decision: building jobs used to begin with `G54 G20 G90 G1 X0 Y0 F…` ("returns to origin first"). The first move now goes to the START point of the lift being started (`job.first_xy_from(line)`, from the turned G-code): `origin_return_line(feed, x, y)`. The phase is still called "origin" internally; the UI says "Moving to the start point…".
+  - Start is refused (`_off_bed_reason`) when the placed job runs below or left of home, or past the bed's far ends once the machine size is set.
+  - The "print origin" marker is gone from the bed view.
+  - Open (Charlie): make the design side export jobs with start point = 0, 0, so the job's own origin stops being a separate, confusing point.

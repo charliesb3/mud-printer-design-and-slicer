@@ -478,6 +478,9 @@ async def _start_job(lift_index: Optional[int] = None) -> Optional[str]:
     if _state and _state.setup.moving:
         return "A positioning move is in progress."
     _current_job.origin_offset_in = _state.origin_in() if _state else None
+    off = _off_bed_reason(_current_job, _current_job.origin_offset_in)
+    if off:
+        return off
     pf = _current_job.to_dict().get("preflight") if _current_job.printer else None
     if pf and pf.get("blocking"):
         # this printer's own check (authoritative) — whatever the job claims
@@ -831,6 +834,23 @@ async def _set_origin() -> Optional[str]:
         setup.homed = False          # can't say where it is from home
     setup.note = None
     log.info("Print origin set at machine XY %s", setup.origin_mpos)
+    return None
+
+
+def _off_bed_reason(job, origin_in) -> Optional[str]:
+    """Why the placed job can't start: part of it lies outside the bed (below or
+    left of home always; past the far ends once the machine size is set)."""
+    b = job.motion_bounds() if job else None
+    if not (b and origin_in):
+        return None
+    ox, oy = origin_in
+    x0, y0, x1, y1 = b["min_x"] + ox, b["min_y"] + oy, b["max_x"] + ox, b["max_y"] + oy
+    prof = job.printer or {}
+    w, h = prof.get("x_extent"), prof.get("y_extent")
+    tol = 0.01
+    if x0 < -tol or y0 < -tol or (w and x1 > w + tol) or (h and y1 > h + tol):
+        return (f"Part of the job is off the bed where it is placed (it spans X {x0:.2f} to {x1:.2f}, "
+                f"Y {y0:.2f} to {y1:.2f} in from home). Move it inside the bed in the bed view, then Start.")
     return None
 
 

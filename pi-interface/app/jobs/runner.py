@@ -60,9 +60,14 @@ _HOLD_POLL_INTERVAL = 0.05
 DRAIN_COMMAND = "G4 P0"
 
 
-def origin_return_line(feed_in_min: float) -> str:
-    """The move to the print origin (work XY 0, G54) before a building job."""
-    return f"G54 G20 G90 G1 X0 Y0 F{feed_in_min:.1f}"
+def origin_return_line(feed_in_min: float, x_in: float = 0.0, y_in: float = 0.0) -> str:
+    """The first move of a building job: to its START point (G54, inches).
+    Until 2026-12-11 this went to work XY 0 (the design's 0, 0), which can sit
+    off the bed once a job is placed; the start point is where printing begins."""
+    def n(v: float) -> str:
+        t = f"{v:.4f}".rstrip("0").rstrip(".")
+        return "0" if t in ("", "-0") else t
+    return f"G54 G20 G90 G1 X{n(x_in)} Y{n(y_in)} F{feed_in_min:.1f}"
 
 
 class JobRunner:
@@ -157,17 +162,18 @@ class JobRunner:
     async def _return_to_origin(self) -> bool:
         job = self._job
         job.phase = "origin"
-        line = origin_return_line(self._origin_feed)
-        log.info("Returning to the print origin: %s", line)
+        start = job.first_xy_from(job.current_line) or (0.0, 0.0)
+        line = origin_return_line(self._origin_feed, *start)
+        log.info("Moving to the start point: %s", line)
         try:
             result = await self._comm.send_command(line, live=True)
         except asyncio.CancelledError:
             raise
         except Exception as exc:
-            self._fail(f"Return to origin: {exc}")
+            self._fail(f"Move to the start point: {exc}")
             return False
         if result.startswith("error:"):
-            self._fail(f"Return to origin ({line}): {result}")
+            self._fail(f"Move to the start point ({line}): {result}")
             return False
         job.phase = None
         return job.state in ("running", "held")

@@ -419,7 +419,7 @@ function renderJobSection(s) {
     && !startWhy
     && !setup.moving;
   startBtn.disabled = !canStart;
-  startBtn.textContent = building && job.executable !== false ? "START — returns to origin first" : "START JOB";
+  startBtn.textContent = building && job.executable !== false ? "START — goes to the start point first" : "START JOB";
   document.getElementById("start-note").textContent = startWhy;
 
   renderFirstMove(s, job);
@@ -506,7 +506,7 @@ function renderLifts(s) {
   if (job.phase === "homing") {
     summary.textContent = "Homing and squaring before this lift…";
   } else if (job.phase === "origin") {
-    summary.textContent = "Returning to the print origin…";
+    summary.textContent = "Moving to the start point…";
   } else if (job.executable === false) {
     summary.textContent = `${total} lifts — building structure only (not executable)`;
   } else if (!started) {
@@ -1709,13 +1709,8 @@ function renderView(s, force) {
     }
   }
 
-  // ---- print origin and start point
+  // ---- start point (the design's own 0, 0 isn't drawn: it can sit off the bed and means nothing here)
   if (job) {
-    const [ox, oy] = toPx(...T(0, 0));
-    ctx.strokeStyle = "#60a5fa"; ctx.lineWidth = 1.5;
-    ctx.beginPath(); ctx.moveTo(ox - 8, oy); ctx.lineTo(ox + 8, oy); ctx.moveTo(ox, oy - 8); ctx.lineTo(ox, oy + 8); ctx.stroke();
-    ctx.fillStyle = "#60a5fa"; ctx.font = "11px monospace";
-    ctx.fillText("print origin", ox + 10, oy + 14);
     const fm = job.first_motion;
     if (fm && typeof fm.x_in === "number" && typeof fm.y_in === "number") {
       const [sx, sy] = toPx(...T(fm.x_in, fm.y_in));
@@ -1780,7 +1775,7 @@ function updatePlaceControls(s, fp, off) {
   else if (view.pend) note.textContent = (off ? "Part of the job is off the bed. " : "") +
     (s.setup && s.setup.placement_pending
       ? "Not placed yet: tap \"Place job here\". It takes effect at Home & square."
-      : "Not placed yet: tap \"Place job here\" to move the print origin there (the machine doesn't move).");
+      : "Not placed yet: tap \"Place job here\" to put the job there (the machine doesn't move).");
   else note.textContent = (off ? "Part of the job is off the bed. " : "") +
     "Drag the job to move it, turn it with two fingers or the buttons. X / Y = the job's lower-left corner from home.";
 }

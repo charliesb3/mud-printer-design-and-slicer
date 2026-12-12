@@ -278,7 +278,7 @@ class TestStart:
         ws = await msg({"type": "job_start"})
         assert "origin" in ws.sent[0]["message"] and http_module._runner_task is None
 
-    async def test_building_job_returns_to_origin_first(self, env):
+    async def test_building_job_goes_to_start_point_first(self, env):
         comm, transport, state = env
         await msg({"type": "set_origin"})
         transport.clear_sent()
@@ -286,7 +286,8 @@ class TestStart:
         assert (await msg({"type": "job_start"})).sent == []
         await asyncio.wait_for(http_module._runner_task, 2.0)
         assert job.state == "completed"
-        assert transport.sent_lines == [ORIGIN_LINE, "G20", "G90", "G1 X5 Y5", "G1 X6 Y5"]
+        # straight to the start point, not the design's 0, 0 (which can be off the bed)
+        assert transport.sent_lines == ["G54 G20 G90 G1 X5 Y5 F10.0", "G20", "G90", "G1 X5 Y5", "G1 X6 Y5"]
 
     async def test_return_to_origin_reported_as_phase(self, env):
         comm, transport, state = env
@@ -294,7 +295,7 @@ class TestStart:
         transport._auto_ok = False
         job = http_module._current_job = building(["G20", "G90", "G1 X5 Y5"])
         await msg({"type": "job_start"})
-        await wait_for(lambda: ORIGIN_LINE in transport.sent_lines, timeout=2.0)
+        await wait_for(lambda: "G54 G20 G90 G1 X5 Y5 F10.0" in transport.sent_lines, timeout=2.0)
         assert job.to_dict()["phase"] == "origin" and job.current_line == 0
         await transport.inject("ok")
         await wait_for(lambda: job.phase is None, timeout=2.0)
