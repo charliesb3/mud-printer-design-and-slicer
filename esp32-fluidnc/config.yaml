@@ -50,11 +50,11 @@ axes:
       feed_mm_per_min: 100
       settle_ms: 250
       seek_scaler: 1.1
-      feed_scaler: 5.0                 # slow re-approach searches 5 x pulloff (30 mm); 1.1 gave ALARM:9 on Y, raised again after a repeat (2026-12-11); tablet also sets this before $H
+      feed_scaler: 3.0                 # slow re-approach searches 3 x pulloff (45 mm); 1.1 x 6 mm gave ALARM:9 on Y (2026-12-11); tablet also sets this before $H
     motor0:
       limit_neg_pin: gpio.13:pu        # NC switch to GND: idle LOW, pressed or broken wire HIGH
       hard_limits: false               # off until turned on from the tablet (Charlie, 2026-12-11)
-      pulloff_mm: 6
+      pulloff_mm: 15                   # 6 gave ALARM:8: the big lever switches re-close well after they open, plus ~3 mm seek coast (2026-12-11); tablet also sets this before $H
       standard_stepper:
         step_pin: gpio.16              # -> X DM556T PUL+
         direction_pin: gpio.17         # -> X DM556T DIR+   (add :low if X runs backwards)
@@ -75,14 +75,14 @@ axes:
       feed_mm_per_min: 100
       settle_ms: 250
       seek_scaler: 1.1
-      feed_scaler: 5.0                 # slow re-approach searches 5 x pulloff (30 mm); 1.1 gave ALARM:9 on Y, raised again after a repeat (2026-12-11); tablet also sets this before $H
+      feed_scaler: 3.0                 # slow re-approach searches 3 x pulloff (45 mm); 1.1 x 6 mm gave ALARM:9 on Y (2026-12-11); tablet also sets this before $H
     # Two motors with their own switches = FluidNC homes each side to its own
     # switch, which squares the gantry. The switches must be set at the same
     # Y position (adjust one with a feeler or tape, then re-home).
     motor0:
       limit_neg_pin: gpio.14:pu        # Y1 switch, NC
       hard_limits: false               # off until turned on from the tablet (Charlie, 2026-12-11)
-      pulloff_mm: 6
+      pulloff_mm: 15                   # 6 gave ALARM:8: the big lever switches re-close well after they open, plus ~3 mm seek coast (2026-12-11); tablet also sets this before $H
       standard_stepper:
         step_pin: gpio.18              # -> Y1 DM556T PUL+
         direction_pin: gpio.19         # -> Y1 DM556T DIR+
@@ -90,7 +90,7 @@ axes:
     motor1:
       limit_neg_pin: gpio.4:pu         # Y2 switch, NC
       hard_limits: false               # off until turned on from the tablet (Charlie, 2026-12-11)
-      pulloff_mm: 6
+      pulloff_mm: 15                   # 6 gave ALARM:8: the big lever switches re-close well after they open, plus ~3 mm seek coast (2026-12-11); tablet also sets this before $H
       standard_stepper:
         step_pin: gpio.21              # -> Y2 DM556T PUL+
         direction_pin: gpio.22         # -> Y2 DM556T DIR+  ASSUMED same sense as Y1 (they shared one DIR wire on the Uno); add :low if Y2 fights Y1

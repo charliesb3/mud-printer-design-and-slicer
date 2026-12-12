@@ -2427,3 +2427,12 @@ Physical machine testing pending.
   - Uploads config.yaml (with the tablet's limits/size/switch choice patched in, via `_settings_for_upload`), then firmware.bin; the firmware install restarts the ESP once.
   - If the firmware upload fails after the settings went in, it sends $Bye so the settings still apply, and says so.
   - "settings"/"firmware" alone still work through the API.
+
+- 2026-12-11 (18:53 MT): ALARM:8 (pull-off didn't clear the switch). Cause (Proposed, matches Charlie's guess):
+  - The big lever switches re-close well after the point where they open.
+  - The fast seek coasts about 3 mm past the click.
+  - So a 6 mm back-off leaves the lever still pressed.
+- pulloff_mm is now 15 on X, Y1 and Y2, and feed_scaler drops back to 3.0 (45 mm slow search).
+- The tablet live-sets both before every tablet $H (config.HOMING_PULLOFF_MM / HOMING_FEED_SCALER).
+- The homed origin now sits about 15 mm off each switch instead of 6.
+- Shrink these again if the switches are replaced with ones that have less lever travel.

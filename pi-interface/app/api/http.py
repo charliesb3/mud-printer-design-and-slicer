@@ -841,11 +841,14 @@ async def _run_homing(comm, state) -> Optional[str]:
             # Slow re-approach search = pulloff x feed_scaler. Set it live every time so
             # an ESP whose saved settings are out of date still searches far enough
             # (1.1 gave ALARM:9 on Y). Not saved to flash; config.yaml carries the same value.
-            for ax in ("x", "y"):
+            # Same for the back-off (pulloff): the lever switches need ~15 mm to re-close (6 gave ALARM:8).
+            live = [f"$/axes/{ax}/homing/feed_scaler={config.HOMING_FEED_SCALER:g}" for ax in ("x", "y")]
+            live += [f"$/axes/{m}/pulloff_mm={config.HOMING_PULLOFF_MM:g}" for m in ("x/motor0", "y/motor0", "y/motor1")]
+            for cmd in live:
                 try:
-                    await comm.send_command(f"$/axes/{ax}/homing/feed_scaler={config.HOMING_FEED_SCALER:g}", timeout=2.0)
+                    await comm.send_command(cmd, timeout=2.0)
                 except Exception as exc:
-                    log.warning("setting %s feed_scaler failed: %s", ax, exc)
+                    log.warning("%s failed: %s", cmd, exc)
         result = await comm.send_command(config.HOME_COMMAND, live=True)
         if result.startswith("error:"):
             return f"Homing failed: {result}. Check the limit switches."
