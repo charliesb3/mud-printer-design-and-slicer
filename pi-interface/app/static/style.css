@@ -1230,3 +1230,24 @@ button { -webkit-touch-callout: none; -webkit-user-select: none; user-select: no
 #esp32-panel .controls-row.compact { flex-wrap: wrap; }
 #esp32-panel .controls-row.compact .ctrl-btn { flex: 0 1 auto; min-width: 150px; padding: 8px 16px; }
 #esp32-panel .controls-row.compact input { flex: 1 1 160px; min-width: 0; max-width: 280px; min-height: 44px; }
+
+/* QR share (2026-12-11) */
+.share-btn { background: var(--btn-bg); color: var(--text); border: 1px solid var(--border); border-radius: 6px;
+             min-height: 36px; min-width: 52px; padding: 4px 12px; font-weight: 700; margin: 0 8px; cursor: pointer; }
+#share-box { position: fixed; inset: 0; z-index: 2100; background: rgba(0,0,0,0.7); display: flex;
+             align-items: center; justify-content: center; padding: 12px; }
+#share-box[hidden] { display: none; }
+.share-card { background: var(--surface); border: 1px solid var(--border); border-radius: 12px; padding: 16px;
+              max-width: 760px; width: 100%; max-height: 100%; overflow-y: auto; }
+.share-head { display: flex; justify-content: space-between; align-items: center; font-size: 1.1em; margin-bottom: 10px; }
+.share-codes { display: flex; flex-wrap: wrap; gap: 16px; justify-content: center; }
+.share-code { flex: 1 1 260px; display: flex; flex-direction: column; align-items: center; gap: 8px; text-align: center; }
+.share-step { font-weight: 700; font-size: 1.05em; }
+.share-qr { background: #fff; padding: 12px; border-radius: 8px; line-height: 0; min-width: 120px; min-height: 120px; }
+.share-qr svg { width: min(260px, 70vw); height: auto; }
+.share-qr.empty { background: var(--surface2); display: flex; align-items: center; justify-content: center;
+                  line-height: 1.3; color: var(--text-muted); padding: 20px; width: min(260px, 70vw); }
+.share-text { font-size: 0.85em; color: var(--text-muted); overflow-wrap: anywhere; margin: 0; }
+#share-wifi-form { display: flex; flex-direction: column; gap: 6px; width: 100%; max-width: 280px; }
+#share-wifi-form input, #share-url-pick { min-height: 40px; font-size: 1em; padding: 4px 8px; background: var(--surface2);
+             color: var(--text); border: 1px solid var(--border); border-radius: 6px; }

@@ -30,3 +30,6 @@ machine_profile.json
 
 # operator-adjusted Z PWM duty, persisted at runtime (operator setting, not source)
 z_setting.json
+
+# QR share: Wi-Fi name/password typed on the tablet (runtime data, never committed)
+share.json

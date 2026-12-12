@@ -421,6 +421,63 @@ async def phone_remote(request: Request):
     return {"urls": [f"http://{ip}:{port}/remote.html" for ip in ips]}
 
 
+# ------------------------------------------------------------------ share (QR codes)
+# Charlie, 2026-12-11: a QR button in the top bar. Code 1 joins the Wi-Fi,
+# code 2 opens this controller. The Wi-Fi name and password are typed once on
+# the tablet and kept only in its data dir (share.json): never in git or logs.
+SHARE_FILE = Path("share.json")
+
+
+def _read_share() -> dict:
+    try:
+        d = json.loads(SHARE_FILE.read_text())
+        return d if isinstance(d, dict) else {}
+    except Exception:
+        return {}
+
+
+def _wifi_qr_text(ssid: str, password: str) -> str:
+    """The standard Wi-Fi QR payload (phones offer "Join network")."""
+    esc = lambda v: re.sub(r'([\\;,:"])', r"\\\1", v)
+    if password:
+        return f"WIFI:T:WPA;S:{esc(ssid)};P:{esc(password)};;"
+    return f"WIFI:T:nopass;S:{esc(ssid)};;"
+
+
+@router.get("/api/share")
+async def share_info(request: Request):
+    port = request.url.port or 8000
+    ips = await asyncio.to_thread(_local_ipv4)
+    w = _read_share().get("wifi") or {}
+    wifi = None
+    if w.get("ssid"):
+        wifi = {"ssid": w["ssid"], "has_password": bool(w.get("password")),
+                "qr": _wifi_qr_text(w["ssid"], w.get("password", ""))}
+    return {"controller_urls": [f"http://{ip}:{port}/" for ip in ips],
+            "remote_urls": [f"http://{ip}:{port}/remote.html" for ip in ips],
+            "wifi": wifi}
+
+
+@router.post("/api/share/wifi")
+async def share_set_wifi(request: Request):
+    body = await request.json()
+    ssid = str(body.get("ssid", "")).strip()
+    password = str(body.get("password", ""))
+    if len(ssid) > 32 or len(password) > 63:
+        raise HTTPException(400, "Wi-Fi names are at most 32 characters and passwords at most 63.")
+    d = _read_share()
+    if ssid:
+        d["wifi"] = {"ssid": ssid, "password": password}
+    else:
+        d.pop("wifi", None)                     # empty name = forget it
+    SHARE_FILE.write_text(json.dumps(d))
+    try:
+        SHARE_FILE.chmod(0o600)
+    except Exception:
+        pass
+    return {"ok": True, "saved": bool(ssid)}
+
+
 @router.get("/api/esp32/limit-switches")
 async def esp32_get_switches():
     """The tablet's switch setting, and what the ESP32 is actually using."""

@@ -6,7 +6,7 @@
   <title>Mud Printer</title>
   <!-- Query string bumps on each release so Chromium kiosk reloads instead of
        serving the cached old file. Change the value whenever CSS / JS change. -->
-  <link rel="stylesheet" href="/style.css?v=2026-12-11-14" />
+  <link rel="stylesheet" href="/style.css?v=2026-12-11-15" />
   <!-- No-cache fallback for the kiosk, which otherwise serves CSS/JS from
        disk cache for days. -->
   <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate" />
@@ -50,10 +50,40 @@
       <span class="pos-unit">in</span>
       <span class="pos-label">F</span>
       <span class="pos-val" id="feed-rate">—</span>
+      <button class="share-btn" id="btn-share" title="QR codes: join the Wi-Fi and open this controller">QR</button>
       <button class="exit-kiosk-btn" id="btn-exit-kiosk"
               title="Hold to leave fullscreen kiosk and return to the Pi desktop. The controller keeps running.">
         <span>Exit</span><div class="hold-fill"></div>
       </button>
+    </div>
+  </div>
+
+  <!-- QR codes to join the Wi-Fi and open this controller (Charlie, 2026-12-11) -->
+  <div id="share-box" hidden>
+    <div class="share-card">
+      <div class="share-head"><strong>Get on the controller</strong>
+        <button id="share-close" class="alarm-x" title="Close">✕</button></div>
+      <div class="share-codes">
+        <div class="share-code">
+          <div class="share-step">1 · Join the Wi-Fi</div>
+          <div id="share-wifi-qr" class="share-qr"></div>
+          <div id="share-wifi-text" class="share-text"></div>
+          <button class="small-btn" id="share-wifi-edit">Set Wi-Fi name and password</button>
+          <div id="share-wifi-form" hidden>
+            <input id="share-ssid" type="text" placeholder="Wi-Fi name" autocomplete="off" autocapitalize="off" />
+            <input id="share-pass" type="password" placeholder="Password (blank if none)" autocomplete="off" />
+            <button class="small-btn" id="share-wifi-save">Save on this device</button>
+            <p class="share-text">Kept only on the tablet. Phones that scan code 1 can join without typing it.</p>
+          </div>
+        </div>
+        <div class="share-code">
+          <div class="share-step">2 · Open the controller</div>
+          <div id="share-url-qr" class="share-qr"></div>
+          <div id="share-url-text" class="share-text"></div>
+          <select id="share-url-pick" hidden></select>
+        </div>
+      </div>
+      <p class="share-text">Already on the same Wi-Fi? Just scan code 2.</p>
     </div>
   </div>
 
@@ -648,7 +678,8 @@
 
 </div><!-- #app -->
 
-<script src="/app.js?v=2026-12-11-14"></script>
-<script src="/esp32.js?v=2026-12-11-14"></script>
+<script src="/vendor/qrcode.js?v=1.4.4"></script>
+<script src="/app.js?v=2026-12-11-15"></script>
+<script src="/esp32.js?v=2026-12-11-15"></script>
 </body>
 </html>

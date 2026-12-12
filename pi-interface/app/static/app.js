@@ -2581,6 +2581,83 @@ function attachSavedJobs() {
 }
 
 // ------------------------------------------------------------------ //
+// QR codes: join the Wi-Fi, open this controller (2026-12-11)          //
+// ------------------------------------------------------------------ //
+
+function qrSvg(text) {
+  /* global qrcode */
+  if (typeof qrcode !== "function") return null;
+  const q = qrcode(0, "M");
+  q.addData(text);
+  q.make();
+  return q.createSvgTag({ cellSize: 6, margin: 0, scalable: true });
+}
+
+let shareInfo = null;
+
+async function openShare() {
+  document.getElementById("share-box").hidden = false;
+  try {
+    shareInfo = await (await fetch("/api/share")).json();
+  } catch (e) {
+    shareInfo = { controller_urls: [], wifi: null };
+  }
+  renderShare();
+}
+
+function renderShare() {
+  const info = shareInfo || { controller_urls: [] };
+  // code 2: this controller (the tablet's own address; prefer the one this page came from)
+  const pick = document.getElementById("share-url-pick");
+  let urls = info.controller_urls || [];
+  const here = location.hostname && !["localhost", "127.0.0.1"].includes(location.hostname)
+    ? `${location.protocol}//${location.host}/` : null;
+  if (here && !urls.includes(here)) urls = [here, ...urls];
+  if (pick.options.length !== urls.length) {
+    pick.replaceChildren(...urls.map((u) => { const o = document.createElement("option"); o.value = u; o.textContent = u; return o; }));
+  }
+  pick.hidden = urls.length < 2;
+  const url = pick.value || urls[0];
+  const urlBox = document.getElementById("share-url-qr");
+  const svg = url && qrSvg(url);
+  urlBox.className = "share-qr" + (svg ? "" : " empty");
+  urlBox.innerHTML = svg || "This device's Wi-Fi address wasn't found. Is it on Wi-Fi or running its hotspot?";
+  document.getElementById("share-url-text").textContent = url || "";
+  // code 1: the Wi-Fi
+  const w = info.wifi, wBox = document.getElementById("share-wifi-qr");
+  const wsvg = w && qrSvg(w.qr);
+  wBox.className = "share-qr" + (wsvg ? "" : " empty");
+  wBox.innerHTML = wsvg || "Set the Wi-Fi name and password once (below) to show this code.";
+  document.getElementById("share-wifi-text").textContent = w ? `Wi-Fi: ${w.ssid}` + (w.has_password ? "" : " (no password)") : "";
+  document.getElementById("share-wifi-edit").textContent = w ? "Change Wi-Fi" : "Set Wi-Fi name and password";
+}
+
+function attachShare() {
+  const box = document.getElementById("share-box");
+  if (!box) return;
+  document.getElementById("btn-share").addEventListener("click", openShare);
+  document.getElementById("share-close").addEventListener("click", () => { box.hidden = true; });
+  box.addEventListener("click", (e) => { if (e.target === box) box.hidden = true; });
+  document.getElementById("share-url-pick").addEventListener("change", renderShare);
+  document.getElementById("share-wifi-edit").addEventListener("click", () => {
+    const f = document.getElementById("share-wifi-form");
+    f.hidden = !f.hidden;
+    if (!f.hidden && shareInfo && shareInfo.wifi) document.getElementById("share-ssid").value = shareInfo.wifi.ssid;
+  });
+  document.getElementById("share-wifi-save").addEventListener("click", async () => {
+    const ssid = document.getElementById("share-ssid").value, pass = document.getElementById("share-pass");
+    try {
+      const r = await fetch("/api/share/wifi", { method: "POST", headers: { "Content-Type": "application/json" },
+                                                  body: JSON.stringify({ ssid, password: pass.value }) });
+      if (!r.ok) { showNotice((await r.json()).detail || "Couldn't save the Wi-Fi.", "warning"); return; }
+    } catch (e) { showNotice(`Couldn't save the Wi-Fi: ${e}`, "warning"); return; }
+    pass.value = "";
+    document.getElementById("share-wifi-form").hidden = true;
+    openShare();
+  });
+}
+
+// ------------------------------------------------------------------ //
 // Console                                                              //
 // ------------------------------------------------------------------ //
 
@@ -2672,6 +2749,7 @@ document.addEventListener("DOMContentLoaded", () => {
   // Attach file upload
   attachFileUpload();
   attachSavedJobs();
+  attachShare();
 
   // Attach console
   attachConsole();

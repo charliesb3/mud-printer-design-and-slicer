@@ -2469,3 +2469,10 @@ Physical machine testing pending.
   - `setup.homed` is set by Home & square and cleared with the origin. `AppState.origin_in()` and `setup.origin_in` give it in the state.
   - **Changed behaviour.** Home & square (including before each lift) now re-applies the existing placement instead of resetting the origin to the home corner. The first homing still puts the origin at the home corner. Preflight checks the placed job against the bed from home (`origin_offset`).
   - Open question: whether a placement should be saved with each job file (asked; not answered).
+
+- 2026-12-11 (20:00 MT): A **QR** button in the top bar opens "Get on the controller" with two codes, at Charlie's request.
+  - It can't be one code: a phone either joins a network or opens a link per scan.
+  - Code 1 joins the Wi-Fi, in the standard `WIFI:T:WPA;S:…;P:…;;` format, escaped.
+  - Code 2 opens this controller at `http://<tablet IP>:<port>/`. It prefers the address the page was loaded from, with a picker when there are several IPs.
+  - The Wi-Fi name and password are typed once in the overlay. They are saved only in the tablet's data dir as `share.json` (mode 600, git-ignored). `GET /api/share` returns the SSID and the QR payload, never the password field.
+  - The QR codes are generated offline by the vendored `static/vendor/qrcode.js` (Kazuhiko Arase, qrcode-generator 1.4.4, MIT).

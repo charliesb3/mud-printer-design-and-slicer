@@ -222,3 +222,14 @@ def test_switch_read_refused_while_moving_falls_back_to_status(client, monkeypat
     r = client.get("/api/esp32/switch-states").json()
     assert r["switches"] == {"x": True, "y1": False, "y2": False}
     assert r["merged_y"] is True and r["moving_fallback"] is True
+
+
+def test_share_wifi_saved_locally_and_qr_text(client):
+    r = client.get("/api/share").json()
+    assert r["wifi"] is None and all(u.endswith(":8000/") or u.startswith("http://") for u in r["controller_urls"])
+    assert client.post("/api/share/wifi", json={"ssid": "Dirt;works", "password": "p:w"}).json()["saved"] is True
+    w = client.get("/api/share").json()["wifi"]
+    assert w["ssid"] == "Dirt;works" and w["qr"] == "WIFI:T:WPA;S:Dirt\;works;P:p\\:w;;"
+    assert "password" not in w                      # only inside the QR payload
+    assert client.post("/api/share/wifi", json={"ssid": ""}).json()["saved"] is False
+    assert client.get("/api/share").json()["wifi"] is None
