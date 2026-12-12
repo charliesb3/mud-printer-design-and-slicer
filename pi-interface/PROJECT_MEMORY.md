@@ -2507,3 +2507,12 @@ Physical machine testing pending.
   regenerated; `source.design_origin_offset` records the shift). Answers the
   open question above. Older jobs still work: the tablet places a job by its
   first point either way.
+
+- 2026-12-11 (tablet 0.1.42, Charlie): placement fields are the START POINT.
+  "X from home / Y from home" (which held the footprint's lower-left corner)
+  are now "Start X / Start Y" in inches from home: the job's first move
+  (`startPos(s)` = placer(first_motion)); typing 12 / 2 puts the start there.
+  Turning pivots about the start point, so it stays where it was typed
+  (checked in Playwright: 12, 2 holds through ⟲90 and Place job here). Falls
+  back to the lower-left corner only if a job has no first move. Status
+  "Placed" reads just "Yes" / "Not yet".

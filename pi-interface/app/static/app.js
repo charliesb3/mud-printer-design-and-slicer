@@ -587,7 +587,7 @@ function renderSetup(s) {
   const st = s.setup || {};
   const u = "in";
   const originEl = document.getElementById("origin-status");
-  originEl.textContent = st.origin_set ? "Yes — start point is work X0 Y0" : "Not set";
+  originEl.textContent = st.origin_set ? "Yes" : "Not yet";
   originEl.className = st.origin_set ? "ok" : "missing";
   document.getElementById("work-pos").textContent =
     st.work_x != null ? `${fmtNum(st.work_x)} / ${fmtNum(st.work_y)} ${u}` : "—";
@@ -1491,7 +1491,7 @@ function renderHardware(s) {
 // Drawn from the loaded job's G-code only (GET /api/job/path). Once the machine
 // is homed the view is the BED: inches from the home corner, a 6 in grid, the
 // job where it is placed. Tap for a position; drag the job to move it, turn it
-// with two fingers or the buttons, then "Place job here" sets the print origin
+// with two fingers or the buttons, then "Place job here" puts the start point there
 // (POST /api/job/place). Mouse, touch and pen all use pointer events.
 const view = { jobId: null, path: null, wb: null, scale: 1, cx: 0, cy: 0, fitted: false, drawnAt: 0,
                ptrs: new Map(), g: null, pend: null, tap: null, keepView: false, cw: 0, ch: 0 };
@@ -1561,15 +1561,27 @@ function canPlace(s) {
   return !!(job && bedInfo(s) && view.wb && ["ready", "stopped", "completed"].includes(job.state) && !(job.current_line > 0));
 }
 
-// turn the job to `rot` degrees, keeping the middle of its footprint where it is
+// where the job's start point (its first move) sits in the frame: inches from home once homed
+function startPos(s) {
+  const fm = s && s.job && s.job.first_motion;
+  if (!fm || typeof fm.x_in !== "number" || typeof fm.y_in !== "number") return null;
+  return placer(s)(fm.x_in, fm.y_in);
+}
+
+// turn the job to `rot` degrees about its start point (the start stays put;
+// without one, about the middle of its footprint)
 function setRotation(s, rot) {
-  const fp = footprint(s);
+  const sp = startPos(s), fp = footprint(s);
   const cur = { ...currentPlacement(s) };
   cur.rot = rot;
   view.pend = cur;
-  if (!fp) return;
-  const after = footprint(s);
-  view.pend = { ...cur, ox: cur.ox + fp.cx - after.cx, oy: cur.oy + fp.cy - after.cy };
+  if (sp) {
+    const after = startPos(s);
+    view.pend = { ...cur, ox: cur.ox + sp[0] - after[0], oy: cur.oy + sp[1] - after[1] };
+  } else if (fp) {
+    const after = footprint(s);
+    view.pend = { ...cur, ox: cur.ox + fp.cx - after.cx, oy: cur.oy + fp.cy - after.cy };
+  }
 }
 
 function fitView(s) {
@@ -1761,7 +1773,8 @@ function updatePlaceControls(s, fp, off) {
   if (row.hidden) { note.textContent = ""; return; }
   const can = canPlace(s), cur = currentPlacement(s);
   const setv = (id, v) => { const el = document.getElementById(id); if (document.activeElement !== el) el.value = v; el.disabled = !can; };
-  if (fp) { setv("place-x", f2(fp.x0)); setv("place-y", f2(fp.y0)); }
+  const sp = startPos(s) || (fp && [fp.x0, fp.y0]);
+  if (sp) { setv("place-x", f2(sp[0])); setv("place-y", f2(sp[1])); }
   setv("place-rot", String(Math.round(normDeg(cur.rot) * 100) / 100));
   for (const id of ["place-ccw", "place-cw", "place-90"]) document.getElementById(id).disabled = !can;
   const apply = document.getElementById("place-apply");
@@ -1776,7 +1789,7 @@ function updatePlaceControls(s, fp, off) {
       ? "Not placed yet: tap \"Place job here\". It takes effect at Home & square."
       : "Not placed yet: tap \"Place job here\" to put the job there (the machine doesn't move).");
   else note.textContent = (off ? "Part of the job is off the bed. " : "") +
-    "Drag the job to move it, turn it with two fingers or the buttons. X / Y = the job's lower-left corner from home.";
+    "Drag the job to move it, turn it with two fingers or the buttons (it turns about its start). Start X / Y = where the job starts, in inches from home.";
 }
 
 async function applyPlacement() {
@@ -1822,9 +1835,10 @@ function attachView() {
   document.getElementById("place-undo").addEventListener("click", () => { view.pend = null; renderView(lastState, true); });
   const fieldMove = (axis) => (e) => {
     const s = lastState, fp = footprint(s), v = parseFloat(e.target.value);
-    if (!fp || !isFinite(v) || !canPlace(s)) return;
+    const sp = startPos(s) || (fp && [fp.x0, fp.y0]);
+    if (!sp || !isFinite(v) || !canPlace(s)) return;
     const cur = { ...currentPlacement(s) };
-    if (axis === "x") cur.ox += v - fp.x0; else cur.oy += v - fp.y0;
+    if (axis === "x") cur.ox += v - sp[0]; else cur.oy += v - sp[1];
     view.pend = cur; renderView(s, true);
   };
   document.getElementById("place-x").addEventListener("change", fieldMove("x"));
