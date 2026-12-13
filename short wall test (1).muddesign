@@ -1,0 +1,204 @@
+{
+ "format": "mud-printer-project",
+ "schema_version": 3,
+ "saved_at": "2026-10-13T14:56:14Z",
+ "generator": "design_proto",
+ "project": {
+  "name": "short wall test",
+  "designer": {
+   "designs": [
+    {
+     "id": "base",
+     "name": "Base",
+     "parent": null,
+     "document": {
+      "id": "design",
+      "label": "",
+      "source_paths": [
+       {
+        "id": "p1",
+        "type": "CirclePath",
+        "label": "Circle 1",
+        "closed": true,
+        "role": "free",
+        "visible": true,
+        "cx": 86.0759493670886,
+        "cy": 309.49367088607596,
+        "radius": 66.88828463471596
+       },
+       {
+        "id": "p2",
+        "type": "RectanglePath",
+        "label": "Rect 1",
+        "closed": true,
+        "role": "free",
+        "visible": true,
+        "x": 87.97468354430379,
+        "y": 18.354430379746873,
+        "w": 296.2025316455696,
+        "h": 290.50632911392404
+       }
+      ],
+      "offset_treatments": [],
+      "lattice_instances": [],
+      "constraints": {
+       "start_path_id": null,
+       "start_t": null,
+       "reverse_direction": false,
+       "component_order": null
+      },
+      "corner_radius": 0,
+      "cap_style": "flat",
+      "cap_corner_radius": 0,
+      "openings": [],
+      "trims": [
+       {
+        "id": "p3",
+        "source_path_id": "p2",
+        "start": [
+         "p1"
+        ],
+        "end": [
+         "p1"
+        ],
+        "inside": {
+         "p1": true
+        },
+        "u_mid": 0.7529533178953026
+       },
+       {
+        "id": "p4",
+        "source_path_id": "p1",
+        "start": [
+         "p2"
+        ],
+        "end": [
+         "p2"
+        ],
+        "inside": {
+         "p2": true
+        },
+        "u_mid": 0.8765065633936577
+       }
+      ],
+      "route_origins": [],
+      "region_overrides": [],
+      "infills": [],
+      "junction_style": "miter",
+      "junction_radius": 2,
+      "junction_overrides": [],
+      "network_walls": [],
+      "wall_groups": [
+       {
+        "id": "WG1",
+        "name": "Wall Group 1",
+        "members": [
+         "p2",
+         "p1"
+        ],
+        "thickness": 10,
+        "align": "auto",
+        "print_reference": false
+       }
+      ],
+      "wall_relations": [],
+      "material": {
+       "bead_width": 3,
+       "contact_overlap": 0.75,
+       "return_overlap": 0.75,
+       "physical": true
+      },
+      "return_paths": true,
+      "prefer_closed": true
+     }
+    }
+   ],
+   "active_design": "base",
+   "id_counter": 5,
+   "design_counter": 1
+  },
+  "assembly": {
+   "state": {
+    "layer_height": 1.5,
+    "sections": [
+     {
+      "design_id": "base",
+      "height": 120
+     }
+    ],
+    "transform": {
+     "profile": "linear",
+     "shift": [
+      0,
+      0
+     ],
+     "scale_in": 0
+    },
+    "objects": [],
+    "overrides": [],
+    "center_mode": "footprint",
+    "centers": [],
+    "center_counter": 0,
+    "max_overhang": 1,
+    "profiles": [
+     {
+      "kind": "opening",
+      "id": "p1",
+      "wall": {
+       "source": "p2",
+       "edge": 1
+      },
+      "position": 65,
+      "z_bottom": 36,
+      "height": 48,
+      "width": 24,
+      "label": "",
+      "upper": "pointed",
+      "lower": "pointed",
+      "bottom_depth": 24,
+      "middle": false,
+      "middle_height": null,
+      "upper_height": 24,
+      "driver": "upper_height",
+      "array": {
+       "arrangement": "horizontal",
+       "count": 5,
+       "cols": 3,
+       "rows": 2,
+       "h_spacing": 12,
+       "v_spacing": 12,
+       "stagger": null
+      }
+     }
+    ],
+    "profile_counter": 1
+   },
+   "header_counter": 0
+  },
+  "wall_systems": [
+   {
+    "id": "S1",
+    "name": "Wall System 1",
+    "type": "interleaved",
+    "params": {
+     "pattern": "wave",
+     "paths": 4,
+     "period": 30
+    },
+    "members": [
+     "p1",
+     "p2"
+    ],
+    "groups": [],
+    "designs": null,
+    "web": {
+     "pattern": "zigzag",
+     "params": {
+      "spacing": 20
+     },
+     "variation_index": 0
+    }
+   }
+  ]
+ }
+}

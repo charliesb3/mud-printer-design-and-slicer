@@ -1,0 +1,1 @@
+{"format": "mudprinter-job", "version": 1, "executable": true, "lifts": [{"index": 0, "gcode": ["G1 X1", "M0"]}]}

@@ -1,0 +1,323 @@
+{
+ "format": "mudprinter-job",
+ "version": 1,
+ "executable": true,
+ "name": "Two-island test building",
+ "units": "in",
+ "source": {
+  "generator": "Mud Printer Design + Toolpath",
+  "generated_at": "2026-10-14T00:00:00Z",
+  "print_plan_version": 1,
+  "lift_settings": {
+   "max_z_travel": 18.0,
+   "lift_height": 3.0,
+   "head_clearance": 1.0
+  },
+  "layers": 6,
+  "passes": 12,
+  "speeds_in_s": {
+   "print": 2.0,
+   "travel": 6.0
+  },
+  "placeholder_speeds": false
+ },
+ "machine": {
+  "axes": "XY",
+  "z": "manual",
+  "extrusion": "manual",
+  "coordinates": "work coordinates; origin = the print origin set by the operator",
+  "feeds_in_min": {
+   "print": 120.0,
+   "travel": 360.0
+  }
+ },
+ "xy_bounds": {
+  "min_x": 0.0,
+  "min_y": 0.0,
+  "max_x": 140.0,
+  "max_y": 30.0
+ },
+ "requirements": {
+  "units": "in",
+  "xy_bounds": {
+   "min_x": 0.0,
+   "min_y": 0.0,
+   "max_x": 140.0,
+   "max_y": 30.0
+  },
+  "print_bounds": {
+   "min_x": 0.0,
+   "min_y": 0.0,
+   "max_x": 140.0,
+   "max_y": 30.0
+  },
+  "building_height": 9.0,
+  "max_lift_height": 3.0,
+  "lifts": 3,
+  "layers": 6
+ },
+ "lift_plan": {
+  "target_lift_height": 3.0,
+  "max_z_travel": 18.0,
+  "layer_height": 1.5
+ },
+ "reentry_marks": true,
+ "lifts": [
+  {
+   "index": 0,
+   "description": "Layers 1–2",
+   "layers": {
+    "first": 0,
+    "last": 1,
+    "count": 2
+   },
+   "z_bottom": 0.0,
+   "z_top": 3.0,
+   "stages": 2,
+   "passes": 4,
+   "runs": 4,
+   "print_length": 560.0,
+   "travel_length": 100.0,
+   "layer_marks": [
+    {
+     "line": 0,
+     "pass": 0,
+     "layer": 0,
+     "z": 1.5,
+     "z_in_lift": 1.5
+    },
+    {
+     "line": 6,
+     "pass": 1,
+     "layer": 1,
+     "z": 3.0,
+     "z_in_lift": 3.0
+    },
+    {
+     "line": 12,
+     "pass": 2,
+     "layer": 0,
+     "z": 1.5,
+     "z_in_lift": 1.5
+    },
+    {
+     "line": 18,
+     "pass": 3,
+     "layer": 1,
+     "z": 3.0,
+     "z_in_lift": 3.0
+    }
+   ],
+   "travel_lines": [
+    1,
+    7,
+    13,
+    19
+   ],
+   "gcode": [
+    "G20 G90",
+    "G1 X0 Y0 F360",
+    "G1 X0 Y30 F120",
+    "G1 X40 Y30",
+    "G1 X40 Y0",
+    "G1 X0 Y0",
+    "G20 G90",
+    "G1 X0 Y0 F360",
+    "G1 X0 Y30 F120",
+    "G1 X40 Y30",
+    "G1 X40 Y0",
+    "G1 X0 Y0",
+    "G20 G90",
+    "G1 X100 Y0 F360",
+    "G1 X100 Y30 F120",
+    "G1 X140 Y30",
+    "G1 X140 Y0",
+    "G1 X100 Y0",
+    "G20 G90",
+    "G1 X100 Y0 F360",
+    "G1 X100 Y30 F120",
+    "G1 X140 Y30",
+    "G1 X140 Y0",
+    "G1 X100 Y0"
+   ]
+  },
+  {
+   "index": 1,
+   "description": "Layers 3–4",
+   "layers": {
+    "first": 2,
+    "last": 3,
+    "count": 2
+   },
+   "z_bottom": 3.0,
+   "z_top": 6.0,
+   "stages": 2,
+   "passes": 4,
+   "runs": 4,
+   "print_length": 560.0,
+   "travel_length": 60.0,
+   "reposition_before": {
+    "from_lift": 0,
+    "rise": 3.0,
+    "frame_z_from": 0.0,
+    "frame_z_to": 3.0,
+    "nozzle_at": [
+     100.0,
+     0.0
+    ],
+    "nozzle_z": 3.0
+   },
+   "layer_marks": [
+    {
+     "line": 0,
+     "pass": 4,
+     "layer": 2,
+     "z": 4.5,
+     "z_in_lift": 1.5
+    },
+    {
+     "line": 6,
+     "pass": 5,
+     "layer": 3,
+     "z": 6.0,
+     "z_in_lift": 3.0
+    },
+    {
+     "line": 12,
+     "pass": 6,
+     "layer": 2,
+     "z": 4.5,
+     "z_in_lift": 1.5
+    },
+    {
+     "line": 18,
+     "pass": 7,
+     "layer": 3,
+     "z": 6.0,
+     "z_in_lift": 3.0
+    }
+   ],
+   "travel_lines": [
+    1,
+    7,
+    13,
+    19
+   ],
+   "gcode": [
+    "G20 G90",
+    "G1 X100 Y0 F360",
+    "G1 X100 Y30 F120",
+    "G1 X140 Y30",
+    "G1 X140 Y0",
+    "G1 X100 Y0",
+    "G20 G90",
+    "G1 X100 Y0 F360",
+    "G1 X100 Y30 F120",
+    "G1 X140 Y30",
+    "G1 X140 Y0",
+    "G1 X100 Y0",
+    "G20 G90",
+    "G1 X40 Y0 F360",
+    "G1 X40 Y30 F120",
+    "G1 X0 Y30",
+    "G1 X0 Y0",
+    "G1 X40 Y0",
+    "G20 G90",
+    "G1 X40 Y0 F360",
+    "G1 X40 Y30 F120",
+    "G1 X0 Y30",
+    "G1 X0 Y0",
+    "G1 X40 Y0"
+   ]
+  },
+  {
+   "index": 2,
+   "description": "Layers 5–6",
+   "layers": {
+    "first": 4,
+    "last": 5,
+    "count": 2
+   },
+   "z_bottom": 6.0,
+   "z_top": 9.0,
+   "stages": 2,
+   "passes": 4,
+   "runs": 4,
+   "print_length": 560.0,
+   "travel_length": 60.0,
+   "reposition_before": {
+    "from_lift": 1,
+    "rise": 3.0,
+    "frame_z_from": 3.0,
+    "frame_z_to": 6.0,
+    "nozzle_at": [
+     40.0,
+     0.0
+    ],
+    "nozzle_z": 6.0
+   },
+   "layer_marks": [
+    {
+     "line": 0,
+     "pass": 8,
+     "layer": 4,
+     "z": 7.5,
+     "z_in_lift": 1.5
+    },
+    {
+     "line": 6,
+     "pass": 9,
+     "layer": 5,
+     "z": 9.0,
+     "z_in_lift": 3.0
+    },
+    {
+     "line": 12,
+     "pass": 10,
+     "layer": 4,
+     "z": 7.5,
+     "z_in_lift": 1.5
+    },
+    {
+     "line": 18,
+     "pass": 11,
+     "layer": 5,
+     "z": 9.0,
+     "z_in_lift": 3.0
+    }
+   ],
+   "travel_lines": [
+    1,
+    7,
+    13,
+    19
+   ],
+   "gcode": [
+    "G20 G90",
+    "G1 X40 Y0 F360",
+    "G1 X40 Y30 F120",
+    "G1 X0 Y30",
+    "G1 X0 Y0",
+    "G1 X40 Y0",
+    "G20 G90",
+    "G1 X40 Y0 F360",
+    "G1 X40 Y30 F120",
+    "G1 X0 Y30",
+    "G1 X0 Y0",
+    "G1 X40 Y0",
+    "G20 G90",
+    "G1 X100 Y0 F360",
+    "G1 X100 Y30 F120",
+    "G1 X140 Y30",
+    "G1 X140 Y0",
+    "G1 X100 Y0",
+    "G20 G90",
+    "G1 X100 Y0 F360",
+    "G1 X100 Y30 F120",
+    "G1 X140 Y30",
+    "G1 X140 Y0",
+    "G1 X100 Y0"
+   ]
+  }
+ ]
+}
